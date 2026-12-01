@@ -1,5 +1,8 @@
-import { NUTRIENT_FIELDS, MICRO_FIELDS, foodLogLabel } from './foods.js?v=30';
-import { bowelText } from './gut.js?v=30';
+import { NUTRIENT_FIELDS, MICRO_FIELDS, foodLogLabel } from './foods.js?v=32';
+import { bowelText } from './gut.js?v=32';
+import { FITNESS_TYPES } from './fitnessSchedule.js?v=32';
+
+const fitnessLabels = new Map(FITNESS_TYPES.map(({key, label}) => [key, label]));
 
 function fmtNum(v){
   if(v === null || v === undefined) return '—';
@@ -10,16 +13,19 @@ function fmtNum(v){
  * goalsFor(date) da las metas que valían ese día.
  * water, suppLogs y weights son filas del rango; suppNames: id -> nombre.
  */
-export function buildReportText({ displayName, fromDate, toDate, entries, goalsFor, water = [], suppLogs = [], suppNames = new Map(), weights = [] }){
+export function buildReportText({ displayName, fromDate, toDate, entries, goalsFor, water = [], suppLogs = [], suppNames = new Map(), weights = [], fitness = [] }){
   const lines = [];
   lines.push(`ASCLEPIO — reporte de ${displayName}`);
   lines.push(fromDate === toDate ? `Fecha: ${fromDate}` : `Rango: ${fromDate} a ${toDate}`);
+  if(fitness === null) lines.push('Fitness: no se pudo consultar la planificación.');
   lines.push('');
 
   const byDate = {};
   entries.forEach(e => { (byDate[e.date] = byDate[e.date] || []).push(e); });
   // también cuentan los días que solo tienen agua, suplementos o peso
   [...water, ...suppLogs, ...weights].forEach(r => { byDate[r.log_date] = byDate[r.log_date] || []; });
+  const fitnessByDate = new Map((fitness || []).filter(day => day.blocks.length).map(day => [day.date, day]));
+  for(const date of fitnessByDate.keys()) byDate[date] ||= [];
   const dates = Object.keys(byDate).sort();
 
   dates.forEach(date => {
@@ -58,6 +64,19 @@ export function buildReportText({ displayName, fromDate, toDate, entries, goalsF
         lines.push(`- [${e.time}] Nota: ${e.data.texto}`);
       }
     });
+
+    const fitnessDay = fitnessByDate.get(date);
+    if(fitnessDay){
+      const required = fitnessDay.blocks.filter(block => !block.optional);
+      const completed = required.filter(block => block.done).length;
+      lines.push(required.length ? `- Fitness: ${completed}/${required.length} bloques previstos completados` : '- Fitness: solo bloques opcionales');
+      for(const block of fitnessDay.blocks){
+        const label = fitnessLabels.get(block.type);
+        const name = block.title ? `${label} · ${block.title}` : label;
+        const status = block.done ? 'completado' : fitnessDay.postponed ? 'aplazado' : 'pendiente';
+        lines.push(`  - ${name}${block.optional ? ' (opcional)' : ''} · ${status}`);
+      }
+    }
 
     const g = goalsFor ? goalsFor(date) : null;
     const dayWater = water.filter(w => w.log_date === date);

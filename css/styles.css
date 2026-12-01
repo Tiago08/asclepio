@@ -210,6 +210,36 @@ header{
 .panel{ display: none; }
 .panel.active{ display: block; }
 
+/* Fitness comparte las superficies y los controles de los otros diarios. */
+.fitness-header{ display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
+.fitness-title{ margin:0; font-size:27px; }
+.fitness-date{ margin:3px 0 0; color:var(--text-dim); font-size:14px; }
+.fitness-date::first-letter{ text-transform:uppercase; }
+.fitness-edit{ width:auto; min-height:44px; }
+.fitness-blocks,.fitness-editor{ display:grid; gap:12px; }
+.fitness-editor{ margin-top:14px; }
+.fitness-block{ min-width:0; padding:14px 16px; border:0; border-radius:var(--r-lg); background:var(--surface); }
+.fitness-block-top{ display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; cursor:pointer; }
+.fitness-block-top strong,.fitness-block-top small{ display:block; overflow-wrap:anywhere; }
+.fitness-block-top small{ margin-top:3px; color:var(--text-dim); }
+.fitness-check{ appearance:none; display:grid; flex:0 0 44px; place-items:center; width:44px; height:44px; margin:0; border:0; border-radius:12px; background:var(--surface-raised); color:var(--bg); cursor:pointer; }
+.fitness-check::after{ content:''; width:17px; height:17px; border:1px solid var(--text-dim); border-radius:5px; }
+.fitness-check:checked{ background:var(--c-gym); }
+.fitness-check:checked::after{ content:'✓'; width:auto; height:auto; border:0; font-size:24px; font-weight:700; }
+.fitness-check:focus-visible{ outline:2px solid var(--accent); outline-offset:3px; }
+.fitness-details{ margin:9px 0 2px; color:var(--text-dim); line-height:1.55; white-space:pre-line; overflow-wrap:anywhere; }
+.fitness-note,.fitness-empty{ margin:0 0 10px; padding:12px 14px; border-radius:var(--r-md); color:var(--text-dim); background:var(--surface); }
+.fitness-note:empty{ display:none; }
+.fitness-delay{ margin-top:14px; min-height:44px; }
+.fitness-draft legend{ padding:0 4px; color:var(--text-dim); }
+.fitness-draft input:not([type="checkbox"]),.fitness-draft textarea,.fitness-editor select{ font-size:16px; }
+.fitness-optional{ display:flex; align-items:center; gap:8px; min-height:44px; }
+.fitness-optional input{ width:20px; height:20px; accent-color:var(--c-gym); }
+.fitness-draft .btn-link{ width:auto; min-height:44px; }
+.fitness-header .fitness-edit{ flex:0 0 auto; padding-inline:12px; }
+.fitness-check:disabled{ cursor:default; opacity:.55; }
+.fitness-delay,#fitnessArea [data-fitness-retry]{ width:100%; }
+
 /* ---------- form card ---------- */
 .form-card{
   background: var(--surface);
@@ -942,6 +972,30 @@ button:focus-visible, summary:focus-visible{ outline: 2px solid var(--accent); o
 #gutArea form{ margin:16px 0; }
 #gutArea form button[type=submit]{ width:100%; min-height:48px; }
 #gutStatus{ color:var(--accent); font-size:13px; margin-bottom:14px; }
+.entry-menu{ display:grid; gap:8px; margin:18px 0; }
+.entry-menu-link{ width:100%; min-height:52px; padding:14px 16px; border:0; border-radius:14px; background:var(--surface-sunken); color:var(--text); text-align:left; font:inherit; font-size:14px; }
+.entry-back{ min-height:44px; margin-bottom:8px; }
+[data-entry-page] > h3{ margin:4px 0 20px; font-size:20px; }
+.entry-prompt{ margin:12px 0; font-size:16px; }
+.bristol-choices{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.bristol-choice{ display:flex; align-items:center; gap:10px; min-height:46px; padding:8px 12px; border:0; border-radius:14px; color:var(--text); background:var(--surface-sunken); text-align:left; font:inherit; font-size:14px; }
+.bristol-choice.selected{ background:var(--c-bano); color:#10151b; }
+.bristol-number{ opacity:.65; font-size:18px; }
+.bowel-fields .form-hint{ margin:10px 0 14px; }
+.sleep-entry .scale-row{ display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px; }
+.sleep-entry .scale-row .pill-btn{ min-width:0; min-height:48px; padding:8px 2px; font-family:inherit; font-size:12px; }
+.sleep-hours input{ min-width:0; width:100%; font-size:16px; }
+.sleep-adjust{ display:flex; gap:6px; margin-top:6px; }
+.sleep-adjust .btn-ghost{ min-height:44px; padding:8px 2px; color:var(--text); }
+.sleep-adjust .btn-ghost:disabled{ opacity:.45; }
+.sleep-entry .calc-box{ margin:12px 0 18px; }
+.sleep-journal{ padding:0; background:none; }
+.sleep-journal .chip{ min-height:44px; }
+.sleep-journal .journal-options label{ min-height:44px; }
+#sleepArea .night-score{ width:132px; height:132px; margin:8px auto; }
+#sleepArea .night-score b{ font-size:42px; letter-spacing:-1px; }
+#sleepArea .night-score span{ font-size:11px; }
+#sleepArea .sl-top .sl-big{ font-size:30px; margin-top:10px; }
 @media (max-width:359px){
   .shell{ padding-left:16px; padding-right:16px; }
   .wordmark{ font-size:14px; }

@@ -32,6 +32,7 @@ export const supabase = {
  try {
   const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'es-VE'});
   const errors=[];
+  page.on('requestfailed',r=>console.error('Red:',r.url(),r.failure()?.errorText));
   page.on('pageerror',e=>{errors.push(e.message); console.error('Browser:',e.message)});
   page.on('console',m=>{if(m.type()==='error') errors.push(m.text())});
   await page.route('**/*',async route=>{
@@ -176,37 +177,59 @@ export const supabase = {
   assert.equal(await page.locator('#goalKcal').isVisible(),false);
   assert.equal(await page.locator('#goalStatus').textContent(),'Esta es tu meta actual');
   await page.locator('button[data-tab="sueno"]').click();
-  await page.waitForSelector('.sleep-score');
+  await page.waitForSelector('.sl-top');
+  assert.equal(await page.locator('.sleep-model').isVisible(),false);
+  assert.equal(await page.locator('.sleep-plan').isVisible(),false);
+  assert.equal(await page.locator('#sleepArea details').count(),0);
+  await page.locator('#sleepArea [data-open-page="analysis"]').click();
   assert.match(await page.locator('.sleep-score').textContent(),/96/);
+  await page.locator('#sleepArea [data-entry-page="analysis"] > .entry-back').click();
+  await page.locator('#sleepArea [data-open-page="history"]').click();
   await page.locator('[data-sleep-day]').last().click();
   assert.match(await page.locator('#sleepBarDetail').textContent(),/8 h/);
   assert.match(await page.locator('.night-score').textContent(),/100/);
   assert.equal(await page.locator('.night-score').getAttribute('aria-valuenow'),'96');
   assert.equal(await page.locator('.night-score svg circle').count(),2);
+  await page.locator('#sleepArea [data-entry-page="history"] > .entry-back').click();
+  await page.locator('#sleepArea [data-open-page="plan"]').click();
   await page.getByLabel('Objetivo de sueño').selectOption('9');
   assert.equal(await page.locator('.night-score').getAttribute('aria-valuenow'),'89');
   assert.match(await page.locator('.night-score').textContent(),/89/);
   await page.getByLabel('Objetivo de sueño').selectOption('8');
   assert.match(await page.locator('.sleep-model').textContent(),/0\/40/);
+  await page.locator('#sleepArea [data-entry-page="plan"] > .entry-back').click();
   await page.locator('[data-sleep-edit]').click();
-  const times=page.locator('#formArea input[type="time"]');
+  assert.equal(await page.locator('#activity_dejoTelefono').isVisible(),false);
+  assert.equal(await page.locator('#formArea details').count(),0,'Registro sin desplegables');
+  await page.getByRole('button',{name:'Bien',exact:true}).click();
+  const times=page.locator('.sleep-hours input');
+  await times.nth(0).fill('23:55');
+  await page.getByRole('button',{name:'Retrasar 15 minutos la hora de dormir'}).tap();
+  assert.equal(await times.nth(0).inputValue(),'00:10');
+  await page.getByRole('button',{name:'Adelantar 15 minutos la hora de dormir'}).tap();
+  assert.equal(await times.nth(0).inputValue(),'23:55');
+  await times.nth(0).fill('07:00');
   await times.nth(1).fill('07:00');
-  await times.nth(2).fill('07:00');
   await page.locator('#saveBtn').click();
   assert.equal(await page.locator('#saveBtn').isVisible(),true);
-  await times.nth(1).fill('23:30');
-  await times.nth(2).fill('07:30');
-  await page.locator('#formArea input[type="number"]').first().fill('30');
-  await page.locator('.sleep-journal > summary').click();
+  await times.nth(0).fill('23:30');
+  await times.nth(1).fill('07:30');
+  await page.locator('.sleep-entry [data-open-page="details"]').click();
+  await page.locator('#activity_despierto_min').fill('30');
   await page.locator('#journal_descanso').fill('6');
+  await page.locator('.sleep-entry > [data-entry-page] > .entry-back').click();
   await page.locator('#saveBtn').click();
+  assert.equal(await page.locator('#journal_descanso').isVisible(),true,'Un error opcional abre el campo para corregirlo');
   assert.equal(await page.locator('#saveBtn').isVisible(),true);
   await page.locator('#journal_descanso').fill('4');
   await page.locator('#journal_estres').fill('2');
-  await page.locator('.journal-settings summary').click();
+  await page.locator('.sleep-journal [data-open-page="tracking"]').click();
   await page.locator('[data-track="ruido"]').check();
-  await page.locator('.journal-settings summary').click();
-  await page.locator('#journal_ruido').selectOption('1');
+  await page.locator('.sleep-journal .entry-back').click();
+  await page.locator('[data-journal-row="ruido"]').getByRole('button',{name:'Sí',exact:true}).click();
+  await page.locator('.sleep-entry > [data-entry-page] > .entry-back').click();
+  await page.getByRole('button',{name:'Muy bien',exact:true}).click();
+  assert.equal(await page.locator('#activity_horaDormir').inputValue(),'23:30');
   if(process.env.SCREENSHOT_DIR) await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'diario.png')});
   await page.locator('#saveBtn').click();
   await page.waitForFunction(()=>window.db.activity_logs[0].data.despierto_min==='30');
@@ -216,7 +239,7 @@ export const supabase = {
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('asclepio_sleep_test-user')).fields.includes('ruido')),true);
   assert.equal(await page.evaluate(()=>window.db.activity_logs[0].data.duracion_h),7.5);
   await page.locator('button[data-tab="ranking"]').click();
-  const ranking=await page.evaluate(async()=> (await import('/js/activity.js?v=30')).getRanking('2000-01-01'));
+  const ranking=await page.evaluate(async()=> (await import('/js/activity.js?v=32')).getRanking('2000-01-01'));
   assert.equal(ranking[0].points_total,1100);
   const pointReads=await page.evaluate(()=>window.reads.filter(t=>t==='daily_points').length);
   await page.locator('[data-rank-mode="total"]').click();
@@ -226,16 +249,16 @@ export const supabase = {
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=390),true,tab+' sin desbordamiento');
   }
   const metrics=await page.evaluate(async()=>{
-   const m=await import('/js/sleep.js?v=30');
+   const m=await import('/js/sleep.js?v=32');
    return [m.sleepMetrics({horaDormir:'23:30',horaDespertar:'07:00',despierto_min:30}),m.sleepMetrics({horaDormir:'07:00',horaDespertar:'07:00'}),m.sleepScore([],420)];
   });
   assert.equal(metrics[0].dur,420);assert.equal(metrics[1].dur,null);assert.equal(metrics[2],null);
-  const invalid=await page.evaluate(async()=> (await import('/js/health.js?v=30')).suggestGoals({sex:'hombre',height_cm:175,birth_year:2020,training_days:3},75));
+  const invalid=await page.evaluate(async()=> (await import('/js/health.js?v=32')).suggestGoals({sex:'hombre',height_cm:175,birth_year:2020,training_days:3},75));
   assert.equal(invalid,null);
   // Límites del cálculo y sueño cruzando medianoche, sin datos suficientes.
   const boundary=await page.evaluate(async()=>{
-   const {suggestGoals}=await import('/js/health.js?v=30');
-   const {sleepMetrics,sleepScore}=await import('/js/sleep.js?v=30');
+   const {suggestGoals}=await import('/js/health.js?v=32');
+   const {sleepMetrics,sleepScore}=await import('/js/sleep.js?v=32');
    const s=suggestGoals({sex:'hombre',height_cm:175.5,birth_year:2001,training_days:0,pace_kg_week:-0.75},74.5,2026);
    return {floor:s.goals.goal_kcal>=10*74.5+6.25*175.5-5*25+5,
     awake:sleepMetrics({horaDormir:'23:00',horaDespertar:'07:00',despierto_min:480}).dur,
@@ -278,12 +301,12 @@ export const supabase = {
    await page.locator('#calcGoals').scrollIntoViewIfNeeded();
    await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'calculadora.png')});
    await page.locator('button[data-tab="sueno"]').click();
-   await page.waitForSelector('.sleep-score');
+   await page.waitForSelector('.sl-top');
    await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'sueno.png'),fullPage:true});
   }
   const nutrientChecks=await page.evaluate(async()=>{
-   const {microTotals,microStatus,microTargets}=await import('/js/micros.js?v=30');
-   const {usdaFoodToRow}=await import('/js/foods.js?v=30');
+   const {microTotals,microStatus,microTargets}=await import('/js/micros.js?v=32');
+   const {usdaFoodToRow}=await import('/js/foods.js?v=32');
    const a=microTotals([{iron_mg:0,micros:{zinc_mg:1}},{iron_mg:null,micros:{zinc_mg:''}}]);
    const target=microTargets('mujer',30,2000).find(t=>t.key==='iron_mg');
    const converted=usdaFoodToRow({fdcId:1,description:'Test',foodNutrients:[
@@ -331,7 +354,7 @@ export const supabase = {
   await page.waitForFunction(()=>document.querySelector('#microArea').textContent.includes('1 de 7 modelos superan la referencia'));
   assert.equal(await page.evaluate(()=>window.writes.length),beforeEstimate,'Entrenar no escribe datos');
   await page.evaluate(async()=>{
-   const {BASICS}=await import('/js/basics.js?v=30');
+   const {BASICS}=await import('/js/basics.js?v=32');
    const f={...BASICS.find(f=>f.name==='Avena en hojuelas'),id:'synthetic-food',usda_fdc_id:'synthetic-food',name:'Prueba ML'};
    f.micros={...f.micros};delete f.micros.zinc_mg;
    window.db.foods.push(f);
@@ -357,8 +380,8 @@ export const supabase = {
   await page.locator('[data-complete-date]').first().check();
   const learningWrites=await page.evaluate(()=>window.writes.length);
   await page.evaluate(async()=>{
-   const {foodSignature}=await import('/js/intelligence.js?v=30');
-   const {suggestGoals}=await import('/js/health.js?v=30');
+   const {foodSignature}=await import('/js/intelligence.js?v=32');
+   const {suggestGoals}=await import('/js/health.js?v=32');
    const day=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
    const body=window.db.body_profiles[0],prior=suggestGoals(body,80).tdee,actual=prior+400;
    const foods=[],weights=[],completed={};
@@ -386,11 +409,13 @@ export const supabase = {
   await page.locator('#smartDiary > summary').click();
   assert.equal(await page.evaluate(()=>localStorage.getItem('asclepio_learning_test-user')),preferenceSnapshot);
   await page.locator('#tileBano').click();
+  await page.waitForSelector('[data-bristol]');
+  await page.getByRole('button',{name:'Ver salud digestiva',exact:true}).click();
   await page.waitForSelector('#gutRegister');
-  assert.equal(await page.locator('.tab-btn').count(),5);
+  assert.equal(await page.locator('.tab-btn').count(),6);
   assert.match(await page.locator('#gutArea').textContent(),/frecuencia desconocida/);
   const gutWrites=await page.evaluate(()=>window.writes.length);
-  await page.locator('#gutContext > summary').click();
+  await page.locator('#gutArea [data-open-page="context"]').click();
   await page.locator('#g_pain').fill('0');await page.locator('#g_bloating').fill('0');await page.locator('#g_stress').fill('4');
   await page.locator('#g_blood').selectOption('no');
   await page.locator('#gutDayForm button[type="submit"]').click();
@@ -399,7 +424,8 @@ export const supabase = {
   assert.equal(await page.evaluate(()=>window.writes.length),gutWrites,'Contexto y probióticos locales no escriben puntos ni actividades');
   await page.locator('#g_blood').selectOption('yes');await page.locator('#gutDayForm button[type="submit"]').click();
   assert.match(await page.locator('.gut-alert').textContent(),/valoración médica/);
-  await page.locator('#gutProbiotics > summary').click();
+  await page.locator('#gutArea [data-entry-page="context"] > .entry-back').click();
+  await page.locator('#gutArea [data-open-page="products"]').click();
   await page.locator('#p_name').fill('Producto <script> literal');await page.locator('#p_species').fill('Especie declarada');
   await page.locator('#p_strain').fill('Cepa de prueba');await page.locator('#p_cfu').fill('1000000000');
   await page.locator('#p_evidence').fill('https://pubmed.ncbi.nlm.nih.gov/34256014/');
@@ -412,10 +438,19 @@ export const supabase = {
   await page.locator('#gutProductForm button[type="submit"]').click();
   assert.equal(await page.locator('[data-gut-taken]').isChecked(),true,'Editar la ficha conserva las tomas');
   assert.equal(await page.evaluate(()=>window.writes.length),gutWrites);
+  await page.locator('#gutArea [data-entry-page="products"] > .entry-back').click();
+  await page.locator('#gutArea [data-open-page="analysis"]').click();
   const downloading=page.waitForEvent('download');await page.locator('#gutExport').click();
   const downloaded=await downloading;const digestiveReport=fs.readFileSync(await downloaded.path(),'utf8');
   assert.match(digestiveReport,/dolor 0\/10/);assert.match(digestiveReport,/Cepa de prueba/);
-  await page.locator('#gutRegister').click();await page.locator('#b_bristol').selectOption('4');
+  await page.locator('#gutArea [data-entry-page="analysis"] > .entry-back').click();
+  await page.locator('#gutRegister').click();
+  assert.equal(await page.locator('#b_dolor').isVisible(),false);
+  assert.equal(await page.locator('.form-actions #restBtn').isVisible(),true);
+  assert.equal(await page.locator('.form-actions #saveBtn').textContent(),'Sí, fui');
+  await page.locator('[data-bristol="4"]').click();
+  if(process.env.SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'registro-bano.png')});
+  await page.locator('.bowel-fields [data-open-page="symptoms"]').click();
   await page.locator('#b_dolor').fill('0');await page.locator('#b_hinchazon').fill('2');
   await page.locator('#b_esfuerzo').fill('1');await page.locator('#b_urgencia').fill('3');
   await page.locator('#saveBtn').click();
@@ -429,7 +464,50 @@ export const supabase = {
   await page.waitForSelector('#gutRegister');
   if(process.env.SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'salud-digestiva.png'),fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=390),true,'Diario digestivo sin desbordamiento');
+
+  await page.locator('button[data-tab="hoy"]').click();
+  assert.equal(await page.locator('#tileGym').count(),0);
+  await page.locator('button[data-tab="fitness"]').tap();
+  const fitness = page.locator('#fitnessArea');
+  await fitness.getByRole('button',{name:'Editar semana'}).tap();
+  const weekday = fitness.getByLabel('Día de la semana');
+  const originalDay = await weekday.inputValue();
+  assert.equal(Number(originalDay),await page.evaluate(()=>(new Date().getDay()+6)%7));
+  await fitness.getByRole('button',{name:'Agregar bloque'}).tap();
+  await fitness.getByLabel('Nombre de la sesión').fill('Upper "A"');
+  assert.equal(await fitness.getByLabel('Ejercicios e instrucciones').isVisible(),false);
+  await fitness.getByRole('button',{name:'Agregar bloque'}).tap();
+  await fitness.getByLabel('Actividad',{exact:true}).last().selectOption('casa');
+  await fitness.getByLabel('Nombre de la sesión').last().fill('Agarre');
+  await fitness.getByLabel('Ejercicios e instrucciones').last().fill('Hand gripper · 3 × 6–8');
+  await weekday.selectOption(String((Number(originalDay)+1)%7));
+  await weekday.selectOption(originalDay);
+  assert.equal(await fitness.getByLabel('Nombre de la sesión').first().inputValue(),'Upper "A"');
+  await fitness.getByRole('button',{name:'Guardar semana'}).tap();
+  const gym = fitness.getByRole('checkbox',{name:'Gimnasio · Upper "A"'});
+  const home = fitness.getByRole('checkbox',{name:'En casa · Agarre'});
+  await home.check();
+  await page.waitForFunction(()=>Object.values(window.db.fitness_plans[0].history).some(day=>day.done.length===1));
+  assert.equal(await gym.isChecked(),false);
+  await fitness.getByRole('button',{name:/Aplazar lo pendiente/}).tap();
+  await fitness.getByRole('button',{name:'Deshacer aplazamiento'}).waitFor();
+  assert.equal(await gym.isEnabled(),false);
+  assert.equal(await home.isChecked(),true);
+  if(process.env.SCREENSHOT_DIR) await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'fitness.png')});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=390),true,'Fitness sin desbordamiento');
+  await page.locator('button[data-tab="datos"]').click();
+  await page.getByText('Compartir un reporte',{exact:true}).click();
+  const fitnessDownload=page.waitForEvent('download');
+  await page.locator('#reportDownloadBtn').click();
+  const fitnessReport=fs.readFileSync(await (await fitnessDownload).path(),'utf8');
+  assert.match(fitnessReport,/Fitness: 1\/2 bloques previstos completados/);
+  assert.match(fitnessReport,/En casa · Agarre · completado/);
+  assert.match(fitnessReport,/Gimnasio · Upper "A" · aplazado/);
+  await page.locator('button[data-tab="fitness"]').click();
+  await fitness.getByRole('button',{name:'Deshacer aplazamiento'}).tap();
+  await gym.check();
+  await page.waitForFunction(()=>Object.values(window.db.fitness_plans[0].history).some(day=>day.done.length===2));
   assert.deepEqual(errors,[]);
-  console.log('OK: decimales, nutrientes, validación, objetivos, historial, fallo de guardado, sueño, ranking paginado y 5 pestañas a 390x844; sin errores de consola.');
+  console.log('OK: diario, formularios, ranking paginado, Fitness y reportes a 390x844 sin errores de consola.');
  } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

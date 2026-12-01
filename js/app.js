@@ -1,33 +1,36 @@
-import { nightScore, personalModel, journalPatterns, sleepPreferences, storeSleepPreferences, wireSleepJournal, validateSleepJournal } from './sleepPersonal.js?v=30';
-import { sleepMetrics, sleepReference, sleepScore } from './sleep.js?v=30';
-import { supabase } from './supabaseClient.js?v=30';
+import { subpages, flattenDetails } from './entryUI.js?v=32';
+import { nightScore, personalModel, journalPatterns, sleepPreferences, storeSleepPreferences, wireSleepJournal, validateSleepJournal } from './sleepPersonal.js?v=32';
+import { sleepMetrics, sleepReference, sleepScore } from './sleep.js?v=32';
+import { supabase } from './supabaseClient.js?v=32';
 import {
   sendMagicLink, verifyEmailCode, signOut, getSession, onAuthChange,
   ensureProfile, getMyProfile, updateDisplayName, updateGoals
-} from './auth.js?v=30';
+} from './auth.js?v=32';
 import {
   NUTRIENT_FIELDS, MICRO_FIELDS, searchUsda, searchLocalFoods, searchFavorites, updateFood,
   cacheUsdaFood, addCustomFood, logFood, deleteFoodLog, moveFoodLog, restoreFoodLog, copyFoodLog, rankFoods, pickForDisplay, translateToSpanish, foodLogLabel, pluralEs
-} from './foods.js?v=30';
+} from './foods.js?v=32';
 import {
   logActivity, updateActivityLog, restoreActivityLog, deleteActivityLog, getEntriesInRange, getRanking, getRecentEntries, invalidateRecentEntries
-} from './activity.js?v=30';
-import { getDigestiveActivity } from './activity.js?v=30';
-import { buildReportText, downloadText } from './report.js?v=30';
-import { BASICS, searchBasics } from './basics.js?v=30';
-import { normalizeText } from './foodDict.js?v=30';
+} from './activity.js?v=32';
+import { getDigestiveActivity } from './activity.js?v=32';
+import { buildReportText, downloadText } from './report.js?v=32';
+import { BASICS, searchBasics } from './basics.js?v=32';
+import { normalizeText } from './foodDict.js?v=32';
 import {
   getGoalHistory, saveGoalsFrom, goalsForDate, getBodyProfile, saveBodyProfile, suggestGoals, PACES, paceOf, objectiveOf,
   getWeights, saveWeight, deleteWeight, getSupplements, addSupplement, retireSupplement,
   getSupplementLogs, getSupplementLogsInRange, setSupplementTaken, getWaterLogs, addWater, deleteWater,
   electrolyteTotals, getCombos, createCombo, deleteCombo
-} from './health.js?v=30';
-import { HABIT_MOMENTS, getHabits, addHabit, updateHabit, archiveHabit, getHabitLogs, setHabitDone } from './habits.js?v=30';
-import { microTargets, microTotals, microStatus } from './micros.js?v=30';
-import { trainMicroModels, estimateMissing, adaptiveEnergy, foodSignature, recommendFoods } from './intelligence.js?v=30';
-import { getNutritionHistory } from './health.js?v=30';
-import { gutStorage, bowelText } from './gut.js?v=30';
-import { renderGut, wireBowelFields, validateBowelFields } from './gutUI.js?v=30';
+} from './health.js?v=32';
+import { HABIT_MOMENTS, getHabits, addHabit, updateHabit, archiveHabit, getHabitLogs, setHabitDone } from './habits.js?v=32';
+import { microTargets, microTotals, microStatus } from './micros.js?v=32';
+import { trainMicroModels, estimateMissing, adaptiveEnergy, foodSignature, recommendFoods } from './intelligence.js?v=32';
+import { getNutritionHistory } from './health.js?v=32';
+import { gutStorage, bowelText } from './gut.js?v=32';
+import { renderGut, wireBowelFields, validateBowelFields } from './gutUI.js?v=32';
+import { fitnessCalendar, getFitness } from './fitness.js?v=32';
+import { createFitnessView } from './fitnessUI.js?v=32';
 
 /* ================= actualización automática ================= */
 /* GitHub Pages deja guardar index.html hasta 10 min y la app instalada en el
@@ -206,27 +209,22 @@ const TYPES = {
     label: 'Baño', icon: '🚽', color: 'var(--c-bano)',
     fields: [],
     base: { fue: true },
-    // como "día de descanso" en Gym: un toque y queda registrado que hoy no fuiste
-    restAction: { label:'Hoy no fui al baño', data:{ fue:false } },
+    restAction: { label:'No fui al baño', data:{ fue:false } },
     summary: bowelText
   },
   sueno: {
     label: 'Sueño', icon: '🌙', color: 'var(--c-sueno)',
     fields: [
       { key:'dejoTelefono', label:'Dejaste el teléfono (opcional)', type:'time' },
-      { key:'horaDormir', label:'Te dormiste', type:'time', required:true },
-      { key:'horaDespertar', label:'Te despertaste', type:'time', required:true },
+      { key:'horaDormir', label:'Me dormí', type:'time', required:true },
+      { key:'horaDespertar', label:'Me desperté', type:'time', required:true },
       { key:'despierto_min', label:'Minutos despierto durante la noche (opcional)', type:'number', placeholder:'0' },
       { key:'_calc', type:'calc' },
-      { key:'calidad', label:'Cómo descansaste · 1 muy mal, 5 muy bien', type:'scale', max:5, default:3 }
+      { key:'calidad', label:'¿Cómo descansaste?', type:'scale', max:5, default:3 }
     ],
     calc: d => {
-      const { dur, lat } = calcSleep(d);
-      if(dur == null && lat == null) return 'Completa las horas para estimar el tiempo dormido.';
-      const parts = [];
-      parts.push(dur != null ? `Dormiste <b>${fmtDur(dur)}</b>` : 'Revisa las horas y los minutos despierto');
-      parts.push(lat != null ? `<b>${fmtDur(lat)}</b> entre dejar el teléfono y dormir` : 'Dejar el teléfono es opcional; no mide cuánto tardas en conciliar el sueño');
-      return parts.join('<br>');
+      const { dur } = calcSleep(d);
+      return dur != null ? `Dormiste <b>${fmtDur(dur)}</b>` : 'Completa o revisa las horas para calcular el tiempo dormido.';
     },
     finalize: d => {
       const { dur, lat } = calcSleep(d);
@@ -562,7 +560,11 @@ logoutBtn.addEventListener('click', async () => {
 async function handleSession(s){
   session = s;
   if(s){
-    if(user?.id!==s.user.id)resetLearningState();
+    if(user?.id!==s.user.id){
+      resetLearningState();
+      fitnessView.clear();
+      if(document.body.dataset.tab === 'fitness') showPanel('hoy');
+    }
     user = s.user;
     if(bootedFor === user.id) return;
     bootedFor = user.id;
@@ -574,6 +576,7 @@ async function handleSession(s){
   }else{
     invalidateRecentEntries();
     resetLearningState();
+    fitnessView.clear();
     user = null; profile = null; bootedFor = null;
     closeForm();
     bootScreen.classList.add('hidden');
@@ -728,7 +731,7 @@ function ensureMicroModels(){
     const finish=models=>{if(finished)return;finished=true;clearTimeout(timer);worker?.terminate();resolve(models);};
     const fallback=()=>{worker?.terminate();setTimeout(()=>{try{finish(trainMicroModels(BASICS));}catch{finish(null);}},0);};
     try{
-      worker=new Worker(new URL('./nutritionWorker.js?v=30',import.meta.url),{type:'module'});
+      worker=new Worker(new URL('./nutritionWorker.js?v=32',import.meta.url),{type:'module'});
       worker.onmessage=ev=>ev.data.models?finish(ev.data.models):fallback();
       worker.onerror=ev=>{ev.preventDefault();fallback();};
       timer=setTimeout(fallback,15000);worker.postMessage('train');
@@ -871,15 +874,9 @@ async function renderFavorites(){
 
 /* ================= formulario: actividades (no-comida) ================= */
 
-/** Último registro de un tipo en los últimos 14 días (para prellenar), o null. */
-function lastRecentOfType(type){
-  const list = recentEntries.filter(e => e.kind === 'activity' && e.type === type);
-  return list.length ? list[list.length - 1] : null;
-}
-
 /* existing = registro ya guardado ({ id, date, time, data }): se abre para
    cambiarlo en vez de crear otro (tocar Gym o Sueño cuando ya hay uno hoy). */
-function openActivityForm(typeKey, existing = null){
+function openActivityForm(typeKey, existing = null, entryDate = viewDate){
   const t = TYPES[typeKey];
   let data, prefillNote = '';
   if(existing){
@@ -889,11 +886,13 @@ function openActivityForm(typeKey, existing = null){
     t.fields.forEach(f => {
       if(f.default !== undefined) data[f.key] = typeof f.default === 'function' ? f.default() : f.default;
     });
-    // casi siempre te acuestas y te levantas a la misma hora: se parte de la última vez
-    const prev = lastRecentOfType(typeKey);
-    if(typeKey === 'sueno' && prev && prev.data.horaDormir){
-      ['dejoTelefono', 'horaDormir', 'horaDespertar'].forEach(k => { if(prev.data[k]) data[k] = prev.data[k]; });
-      prefillNote = 'Con las horas de tu último registro: cámbialas si fue distinto.';
+    if(typeKey === 'sueno'){
+      const prev = recentEntries.findLast(e => e.kind === 'activity' && e.type === 'sueno' && e.date < entryDate && e.data.horaDormir && e.data.horaDespertar);
+      if(prev){
+        data.horaDormir = prev.data.horaDormir;
+        data.horaDespertar = prev.data.horaDespertar;
+        prefillNote = 'Horas del registro anterior.';
+      }
     }
     if(typeKey === 'gym'){
       const lastGym = recentEntries.filter(e => e.kind === 'activity' && e.type === 'gym' && e.data.fue !== false && e.data.duracion).pop();
@@ -912,7 +911,7 @@ function openActivityForm(typeKey, existing = null){
 
   // fecha y hora casi nunca cambian: una línea que se abre con "cambiar"
   const when = document.createElement('div');
-  when.innerHTML = whenHtml(null, existing ? existing.date : viewDate, existing ? existing.time : nowStr(), typeKey === 'sueno');
+  when.innerHTML = whenHtml(null, existing ? existing.date : entryDate, existing ? existing.time : nowStr(), typeKey === 'sueno');
   card.appendChild(when);
   if(prefillNote){
     const p = document.createElement('p');
@@ -945,8 +944,10 @@ function openActivityForm(typeKey, existing = null){
 
       const wrap = document.createElement('div');
       wrap.className = 'field';
+      wrap.dataset.activityField = f.key;
       const label = document.createElement('label');
       label.textContent = f.label;
+      label.htmlFor = 'activity_' + f.key;
       wrap.appendChild(label);
 
       if(f.type === 'text'){
@@ -998,39 +999,78 @@ function openActivityForm(typeKey, existing = null){
         wrap.appendChild(row);
       } else if(f.type === 'scale'){
         const row = document.createElement('div'); row.className = 'scale-row';
+        row.setAttribute('role','group');row.setAttribute('aria-label',f.label);
         for(let i=1;i<=f.max;i++){
           const b = document.createElement('button'); b.type = 'button';
           b.className = 'pill-btn' + ((data[f.key] === i) ? ' selected' : '');
-          b.textContent = i;
-          b.addEventListener('click', () => { data[f.key] = i; renderFields(); });
+          b.textContent = typeKey === 'sueno' ? ['Muy mal','Mal','Regular','Bien','Muy bien'][i-1] : i;
+          b.setAttribute('aria-pressed', String(data[f.key] === i));
+          b.addEventListener('click', () => {
+            data[f.key] = i;
+            row.querySelectorAll('button').forEach((btn,index) => {btn.classList.toggle('selected',index+1===i);btn.setAttribute('aria-pressed',String(index+1===i));});
+          });
           row.appendChild(b);
         }
         wrap.appendChild(row);
       }
+      const control = wrap.querySelector('input, textarea, select');
+      if(control) control.id = 'activity_' + f.key;
       fieldsWrap.appendChild(wrap);
     });
   }
   renderFields();
 
-  if(typeKey === 'sueno') wireSleepJournal(card, data, user.id);
+  if(typeKey === 'sueno'){
+    fieldsWrap.classList.add('sleep-entry');
+    const hours=document.createElement('div');hours.className='row-2 sleep-hours';
+    hours.append(fieldsWrap.querySelector('[data-activity-field="horaDormir"]'),fieldsWrap.querySelector('[data-activity-field="horaDespertar"]'));
+    for(const [key, label] of [['horaDormir', 'hora de dormir'], ['horaDespertar', 'hora de despertar']]){
+      const field = hours.querySelector(`[data-activity-field="${key}"]`);
+      const input = field.querySelector('input');
+      const adjust = document.createElement('div');
+      adjust.className = 'sleep-adjust';
+      for(const [step, text, action] of [[-15, '−15 min', 'Adelantar'], [15, '+15 min', 'Retrasar']]){
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn-ghost';
+        button.textContent = text;
+        button.setAttribute('aria-label', `${action} 15 minutos la ${label}`);
+        button.disabled = !input.value;
+        input.addEventListener('input', () => { button.disabled = !input.value; });
+        button.addEventListener('click', () => {
+          const minutes = (toMin(input.value) + step + 1440) % 1440;
+          input.value = `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+          setVal(key, input.value);
+        });
+        adjust.appendChild(button);
+      }
+      field.appendChild(adjust);
+    }
+    fieldsWrap.prepend(hours);
+    wireSleepJournal(fieldsWrap, data, user.id);
+    subpages(fieldsWrap,[{id:'details',label:'Añadir detalles',nodes:[fieldsWrap.querySelector('[data-activity-field="dejoTelefono"]'),fieldsWrap.querySelector('[data-activity-field="despierto_min"]'),fieldsWrap.querySelector('.sleep-journal')]}],'Registro de sueño');
+  }
   if(typeKey === 'bano'){
     wireBowelFields(card,data);
     const view=document.createElement('button');view.className='btn-link';view.type='button';view.textContent='Ver salud digestiva';
     view.onclick=()=>{closeForm();openGut();};card.appendChild(view);
   }
 
-  const saveLabel = existing ? 'Guardar cambios' : 'Guardar';
+  const wasRest = existing?.data.fue === false;
+  const showRest = t.restAction && (!wasRest || typeKey === 'bano');
+  const restLabel = typeKey === 'bano' && wasRest ? 'Guardar sin visita' : t.restAction?.label;
+  const saveLabel = typeKey === 'bano' ? (existing && !wasRest ? 'Guardar visita' : 'Sí, fui') : (existing ? 'Guardar cambios' : 'Guardar');
   const actions = document.createElement('div');
   actions.className = 'form-actions sticky';
   actions.innerHTML = `<button class="btn-ghost" id="cancelBtn">Cancelar</button><button class="btn-primary" id="saveBtn">${saveLabel}</button>`;
 
-  // "día de descanso" / "no fui": no tiene sentido si ya es eso lo que está guardado
-  const showRest = t.restAction && !(existing && existing.data.fue === false);
   if(showRest){
     const rest = document.createElement('button');
-    rest.className = 'btn-link'; rest.type = 'button'; rest.id = 'restBtn';
-    rest.textContent = t.restAction.label;
-    card.appendChild(rest);
+    rest.className = typeKey === 'bano' ? 'btn-ghost' : 'btn-link';
+    rest.type = 'button'; rest.id = 'restBtn';
+    rest.textContent = restLabel;
+    if(typeKey === 'bano') actions.querySelector('#cancelBtn').replaceWith(rest);
+    else card.appendChild(rest);
   }
   if(existing){
     const del = document.createElement('button');
@@ -1042,8 +1082,11 @@ function openActivityForm(typeKey, existing = null){
   card.appendChild(actions);
   formArea.appendChild(card);
   const readWhen = wireWhen(card, null);
+  let saving = false;
 
   async function persist(payload, button, idleLabel){
+    if(saving) return;
+    saving = true;
     const when = readWhen();
     const date = when.date;
     // el sueño no pide hora: se guarda a la hora en que te despertaste
@@ -1058,21 +1101,28 @@ function openActivityForm(typeKey, existing = null){
     }catch(err){
       showToast('Error: ' + err.message);
       button.disabled = false; button.textContent = idleLabel;
+    }finally{
+      saving = false;
     }
   }
 
-  card.querySelector('#cancelBtn').addEventListener('click', closeForm);
+  card.querySelector('#cancelBtn')?.addEventListener('click', closeForm);
   card.querySelector('#saveBtn').addEventListener('click', async (ev) => {
     const required = t.fields.filter(f => f.required);
     for(const f of required){
       if(!data[f.key] || (typeof data[f.key] === 'string' && !data[f.key].trim())){
+        if(typeKey === 'sueno'){
+          fieldsWrap.showEntryPage?.();
+          card.querySelector(`#activity_${f.key}`)?.focus();
+        }
         showToast(`Falta: ${f.label}`); return;
       }
     }
     if(typeKey === 'sueno' && !validateSleepJournal(card)) return;
     if(typeKey === 'bano' && !validateBowelFields(card)) return;
-    if(typeKey === 'sueno' && data.intentoDormir && minsBetween(data.intentoDormir,data.horaDormir) > 360){ showToast('Revisa la hora en que intentaste dormir (máximo 6 h antes de dormirte)'); return; }
+    if(typeKey === 'sueno' && data.intentoDormir && minsBetween(data.intentoDormir,data.horaDormir) > 360){ fieldsWrap.showEntryPage?.('details'); showToast('Revisa la hora en que intentaste dormir (máximo 6 h antes de dormirte)'); return; }
     if(typeKey === 'sueno' && calcSleep(data).dur == null){
+      if(data.despierto_min) fieldsWrap.showEntryPage?.('details');
       showToast('Revisa las horas: entre 0 y 16 h, y menos minutos despierto que en cama'); return;
     }
     // "Guardar" (no el descanso) siempre es "sí fui", aunque antes dijera descanso
@@ -1083,7 +1133,7 @@ function openActivityForm(typeKey, existing = null){
   if(showRest){
     card.querySelector('#restBtn').addEventListener('click', (ev) => {
       if(typeKey==='bano' && !validateBowelFields(card))return;
-      persist(typeKey==='bano'?{...data,...t.restAction.data,bristol:null,tipo:null}:{ ...t.restAction.data }, ev.currentTarget, t.restAction.label);
+      persist(typeKey==='bano'?{...data,...t.restAction.data,bristol:null,tipo:null}:{ ...t.restAction.data }, ev.currentTarget, restLabel);
     });
   }
   if(existing){
@@ -1846,6 +1896,11 @@ function openNewFoodForm(){
 
 /* ================= tabs ================= */
 
+const fitnessView = createFitnessView({
+  area: document.getElementById('fitnessArea'), userId: () => user?.id,
+  today: todayStr, escapeHtml, notify: showToast
+});
+
 /** Muestra un panel. `tab` es el botón de la barra que queda encendido
     (Historial no tiene botón propio: se abre desde Datos y deja Datos encendido). */
 function showPanel(panel, tab = panel){
@@ -1867,6 +1922,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     if(btn.dataset.tab === 'ranking') await renderRanking();
     if(btn.dataset.tab === 'habitos') await renderHabits();
     if(btn.dataset.tab === 'sueno') await renderSleep();
+    if(btn.dataset.tab === 'fitness') await fitnessView.render();
   });
 });
 document.getElementById('openHistoryBtn').addEventListener('click', async () => {
@@ -2220,16 +2276,6 @@ function renderDaily(){
     sub: total === 0 ? 'tu pila diaria' : `<span class="tile-dots">${supplements.map(s => `<i class="${takenToday.has(s.id) ? 'on' : ''}"></i>`).join('')}</span>`
   });
 
-  // gym
-  const g = lastOfType('gym');
-  let gymV = '<span class="tile-empty">Registrar</span>', gymSub = isViewingToday() ? '¿entrenaste hoy?' : '¿entrenaste?';
-  if(g && g.data.fue === false){ gymV = '<span class="tile-text">Descanso</span>'; gymSub = 'día de recuperación'; }
-  else if(g){
-    const d = g.data;
-    gymV = `<span class="tile-text">${escapeHtml(Array.isArray(d.tipos) && d.tipos.length ? d.tipos.join(' + ') : 'Entreno')}</span>`;
-    gymSub = [d.rpe ? `RPE ${d.rpe}` : '', d.duracion ? `${d.duracion} min` : ''].filter(Boolean).join(' · ') || 'registrado';
-  }
-  const gym = tileHtml({ id: 'tileGym', color: 'var(--c-gym)', icon: '🏋️', label: 'Gym', value: gymV, sub: gymSub, done: !!g });
 
   // sueño
   const s = lastOfType('sueno');
@@ -2262,7 +2308,7 @@ function renderDaily(){
   const bano = mini('tileBano', 'var(--c-bano)', '🚽', 'Baño', banoV, banos.length > 0);
   const energia = mini('tileEnergia', 'var(--c-energia)', '⚡', 'Energía', energiaV, energias.length > 0);
 
-  dayTiles.innerHTML = water + supp + gym + sleep + bano + energia;
+  dayTiles.innerHTML = water + supp + sleep + bano + energia;
 
   dayTiles.querySelector('#tileWater').addEventListener('click', openWaterForm);
   dayTiles.querySelector('#waterPlusBtn').addEventListener('click', async (ev) => {
@@ -2273,9 +2319,8 @@ function renderDaily(){
   });
   dayTiles.querySelector('#tileSupps').addEventListener('click', openSupplementsForm);
   // uno por día: si ya está, tocarlo lo abre para cambiarlo (no crea otro)
-  dayTiles.querySelector('#tileGym').addEventListener('click', () => openActivityForm('gym', lastOfType('gym')));
   dayTiles.querySelector('#tileSleep').addEventListener('click', () => openActivityForm('sueno', lastOfType('sueno')));
-  dayTiles.querySelector('#tileBano').addEventListener('click', openGut);
+  dayTiles.querySelector('#tileBano').addEventListener('click', () => openActivityForm('bano'));
   dayTiles.querySelector('#tileEnergia').addEventListener('click', () => openActivityForm('energia'));
   renderMicros();
   renderSmartFood();
@@ -2651,9 +2696,9 @@ async function renderSleep(){
   if(last){
     const { dur } = calcSleep(last.data);
     const latency = last.data.intentoDormir ? minsBetween(last.data.intentoDormir,last.data.horaDormir) : null;
-    top = `${nightly ? `<div class="night-score" role="meter" aria-label="Puntaje de sueño de anoche" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${nightly.total}" style="--score:${nightly.total}"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="score-track" cx="100" cy="100" r="88"/><circle class="score-progress" cx="100" cy="100" r="88" pathLength="100"/></svg><div class="score-center"><b>${nightly.total}</b><span>/100 · Anoche</span></div></div><p class="sl-foot">Duración ${nightly.duration}/60 · Continuidad ${nightly.continuity}/20 · Calidad ${nightly.quality}/20</p>` : '<p>Completa horas y calidad para ver el puntaje.</p>'}<div class="sl-big mono">${dur != null ? fmtDur(dur) : '—'}</div>
+    top = `${nightly ? `<div class="night-score" role="meter" aria-label="Puntaje de sueño de anoche" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${nightly.total}" style="--score:${nightly.total}"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="score-track" cx="100" cy="100" r="88"/><circle class="score-progress" cx="100" cy="100" r="88" pathLength="100"/></svg><div class="score-center"><b>${nightly.total}</b><span>/100 · Anoche</span></div></div><p class="sl-foot" id="nightScoreBreakdown">Duración ${nightly.duration}/60 · Continuidad ${nightly.continuity}/20 · Calidad ${nightly.quality}/20</p>` : '<p>Completa horas y calidad para ver el puntaje.</p>'}<div class="sl-big mono">${dur != null ? fmtDur(dur) : '—'}</div>
       <div class="sl-sub">${escapeHtml(last.data.horaDormir || '?')} → ${escapeHtml(last.data.horaDespertar || '?')}${last.data.calidad ? ` · calidad ${last.data.calidad}/5` : ''}</div>
-      <div class="night-details"><span>Despierto: ${last.data.despierto_min!=='' && last.data.despierto_min!=null ? escapeHtml(last.data.despierto_min)+' min' : 'sin registrar (se asume 0)'}</span><span>Para dormirte: ${latency!=null && latency<=360 ? latency+' min aprox.' : 'sin registrar'}</span>${last.data.descanso?`<span>Descanso al despertar: ${escapeHtml(last.data.descanso)}/5</span>`:''}</div>
+      <div class="night-details" data-night-detail><span>Despierto: ${last.data.despierto_min!=='' && last.data.despierto_min!=null ? escapeHtml(last.data.despierto_min)+' min' : 'sin registrar (se asume 0)'}</span><span>Para dormirte: ${latency!=null && latency<=360 ? latency+' min aprox.' : 'sin registrar'}</span>${last.data.descanso?`<span>Descanso al despertar: ${escapeHtml(last.data.descanso)}/5</span>`:''}</div>
       <button class="btn-link" type="button" data-sleep-edit>Editar noche y diario</button>`;
   }else{
     top = `<div class="sl-sub">Todavía no registras la ${nightLabel(todayStr())}.</div>
@@ -2695,12 +2740,12 @@ async function renderSleep(){
   wrap.innerHTML = `
     <h2 class="section-title">Anoche</h2>
     <div class="data-card sl-top">${top}</div>
-    <div class="data-card"><h4>Tu próxima noche</h4><p>Elige tu horario. Es un plan orientativo basado en tu objetivo.</p><div class="row-2"><div class="field"><label for="sleepWake">Despertar</label><input type="time" id="sleepWake" value="${prefs.wake}"></div><div class="field"><label for="sleepHours">Objetivo de sueño</label><select id="sleepHours">${[6,6.5,7,7.5,8,8.5,9,9.5,10].map(h=>`<option value="${h}" ${h===prefs.hours?'selected':''}>${String(h).replace('.',',')} h</option>`).join('')}</select></div></div><p id="sleepPlan" role="status"></p><p class="form-hint">El puntaje de anoche compara tu duración con este objetivo. La calidad es la que tú declaras. No mide fases del sueño.</p><p class="form-hint">${reference.label}.</p></div>
-    <div class="data-card"><h4>Lo que aprendes de ti</h4><p>Asociaciones de tus últimos 180 días. No demuestran causa y efecto.</p>${patterns.length ? patterns.map(p=>`<p><b>${escapeHtml(p.label)}</b><br>${p.difference>=0?'+':''}${p.difference.toFixed(1).replace('.',',')} puntos de descanso /5 con «sí» frente a «no» · ${p.yes} y ${p.no} noches. Confianza exploratoria.</p>`).join('') : '<p>Registra descanso al despertar y hábitos. Cada comparación necesita al menos 8 noches con «sí» y 8 con «no».</p>'}</div>
+    <div class="data-card sleep-plan"><h4>Tu próxima noche</h4><p>Elige tu horario. Es un plan orientativo basado en tu objetivo.</p><div class="row-2"><div class="field"><label for="sleepWake">Despertar</label><input type="time" id="sleepWake" value="${prefs.wake}"></div><div class="field"><label for="sleepHours">Objetivo de sueño</label><select id="sleepHours">${[6,6.5,7,7.5,8,8.5,9,9.5,10].map(h=>`<option value="${h}" ${h===prefs.hours?'selected':''}>${String(h).replace('.',',')} h</option>`).join('')}</select></div></div><p id="sleepPlan" role="status"></p><p class="form-hint">El puntaje de anoche compara tu duración con este objetivo. La calidad es la que tú declaras. No mide fases del sueño.</p><p class="form-hint">${reference.label}.</p></div>
+    <div class="data-card sleep-patterns"><h4>Lo que aprendes de ti</h4><p>Asociaciones de tus últimos 180 días. No demuestran causa y efecto.</p>${patterns.length ? patterns.map(p=>`<p><b>${escapeHtml(p.label)}</b><br>${p.difference>=0?'+':''}${p.difference.toFixed(1).replace('.',',')} puntos de descanso /5 con «sí» frente a «no» · ${p.yes} y ${p.no} noches. Confianza exploratoria.</p>`).join('') : '<p>Registra descanso al despertar y hábitos. Cada comparación necesita al menos 8 noches con «sí» y 8 con «no».</p>'}</div>
     <div class="data-card sleep-model"><h4>Tu modelo personal <span class="model-badge">Experimental</span></h4>${model.state==='collecting'?`<p>Recopilando datos: ${model.count}/40 noches anteriores con horas y descanso al despertar.</p>`:`<p>${model.state==='active'?'Modelo habilitado':'Tu promedio sigue siendo la referencia más fiable'}. ${model.count} noches.</p>${model.mae!=null?`<p>Error medio en las 10 noches más recientes: modelo ${model.mae.toFixed(2)} frente a promedio ${model.baseline.toFixed(2)} puntos /5.</p>`:''}`}${model.prediction!=null?`<p class="sl-v">Descanso estimado de anoche: ${model.prediction.toFixed(1)}/5</p><p>Predicción calculada con noches anteriores, sin usar tu descanso declarado de anoche. Error histórico medio: ±${model.mae.toFixed(1)} puntos; no es un intervalo garantizado.</p>`:model.missing?'<p>Completa los factores de anoche para obtener una estimación.</p>':''}<details class="more-fields"><summary>Cómo aprende</summary><p>Regresión con regularización entrenada en tu dispositivo. Usa duración y factores suficientemente registrados (estrés, cafeína, alcohol, siesta y ejercicio tarde). Los vacíos se mantienen como desconocidos y se imputan con el promedio de entrenamiento. Cada noche de prueba usa únicamente noches anteriores. Solo se habilita si reduce el error al menos un 10 % frente a tu promedio; 40 noches son un umbral inicial, no una garantía de fiabilidad. Usa solo tu historial. No hay API de IA ni costo por predicción.</p></details></div>
-    ${stats ? `<h2 class="section-title">Tu semana</h2><div class="data-card">${stats}</div>` : ''}
+    ${stats ? `<h2 class="section-title">Tu semana</h2><div class="data-card sleep-week">${stats}</div>` : ''}
     <h2 class="section-title">Últimas 2 semanas</h2>
-    <div class="data-card"><div class="sl-bars" style="--sleep-line:${reference.target / 720}">${bars.join('')}</div><div class="sl-legend">Línea: ${fmtDur(reference.target)} · rojo: menos de ${fmtDur(reference.min)} · toca una noche para ver el detalle.</div><p class="sl-foot">${reference.label}. Sin registro no significa que no dormiste.</p><p id="sleepBarDetail" role="status"></p></div>
+    <div class="data-card sleep-chart"><div class="sl-bars" style="--sleep-line:${reference.target / 720}">${bars.join('')}</div><div class="sl-legend">Línea: ${fmtDur(reference.target)} · rojo: menos de ${fmtDur(reference.min)} · toca una noche para ver el detalle.</div><p class="sl-foot">${reference.label}. Sin registro no significa que no dormiste.</p><p id="sleepBarDetail" role="status"></p></div>
     <div class="data-card sleep-score">
       <h4>Tu puntaje semanal</h4>
       ${score ? `<div class="sl-big mono">${score.total}<small>/100</small></div><p>${score.nights} noches con duración y calidad completas.</p>` : '<p>Registra al menos 3 noches con horas y calidad en los últimos 7 días para ver el puntaje.</p>'}
@@ -2720,6 +2765,25 @@ async function renderSleep(){
     </details>
     <h2 class="section-title">Noches registradas</h2>
     ${nights.length ? `<div class="timeline">${nights.map(entryRow).join('')}</div>` : '<div class="empty-state">Aún no hay noches registradas.</div>'}`;
+  const takeWithTitle = node => node ? (node.previousElementSibling?.matches('h2') ? [node.previousElementSibling,node] : [node]) : [];
+  subpages(wrap,[
+    {id:'history',label:'Ver noches registradas',nodes:[...takeWithTitle(wrap.querySelector('.sleep-chart')),...takeWithTitle(wrap.querySelector('.timeline, .empty-state'))]},
+    {id:'plan',label:'Preparar mi próxima noche',nodes:[wrap.querySelector('.sleep-plan'),wrap.querySelector('.sleep-guide')]},
+    {id:'analysis',label:'Ver análisis y detalles',nodes:[wrap.querySelector('.sleep-patterns'),wrap.querySelector('.sleep-model'),wrap.querySelector('.sleep-score'),wrap.querySelector('[data-night-detail]'),wrap.querySelector('.sl-top .sl-foot')]}
+  ],'Resumen de sueño');
+  flattenDetails(wrap);
+  const weekly=wrap.querySelector('.sleep-week');
+  if(weekly){
+    const schedule=document.createElement('div');schedule.className='data-card';
+    const title=document.createElement('h4');title.textContent='Horarios y regularidad';schedule.appendChild(title);
+    const grid=document.createElement('div');grid.className='sl-stats';
+    weekly.querySelectorAll('.sl-stat:nth-child(n+3)').forEach(node=>grid.appendChild(node));
+    schedule.appendChild(grid);
+    const note=weekly.querySelector('.sl-foot');schedule.appendChild(note);
+    wrap.querySelector('[data-entry-page="analysis"]').appendChild(schedule);
+    const count=document.createElement('p');count.className='sl-foot';count.textContent=`${week.length} noches registradas en los últimos 7 días`;
+    weekly.appendChild(count);
+  }
   const updatePlan = () => {
     const wake = wrap.querySelector('#sleepWake').value;
     const hours = Number(wrap.querySelector('#sleepHours').value);
@@ -2735,7 +2799,7 @@ async function renderSleep(){
     const saved = storeSleepPreferences(user.id,prefs);
     wrap.querySelector('#sleepPlan').textContent = `Intenta dormir a las ${pad(Math.floor(bedtime/60))}:${pad(bedtime%60)} para levantarte a las ${wake}. Margen de ${allowance} min ${gaps.length>=3?'según tus registros':'inicial para conciliar el sueño y despertares'}.${saved?'':' No se pudo recordar tu configuración en este dispositivo.'}`;
     const current = last ? nightScore(last.data,hours*60) : null;
-    if(current){ const ring=wrap.querySelector('.night-score'); ring.querySelector('b').textContent=current.total; ring.style.setProperty('--score',current.total); ring.setAttribute('aria-valuenow',current.total); wrap.querySelector('.sl-top .sl-foot').textContent=`Duración ${current.duration}/60 · Continuidad ${current.continuity}/20 · Calidad ${current.quality}/20`; }
+    if(current){ const ring=wrap.querySelector('.night-score'); ring.querySelector('b').textContent=current.total; ring.style.setProperty('--score',current.total); ring.setAttribute('aria-valuenow',current.total); wrap.querySelector('#nightScoreBreakdown').textContent=`Duración ${current.duration}/60 · Continuidad ${current.continuity}/20 · Calidad ${current.quality}/20`; }
   };
   wrap.querySelector('#sleepWake').addEventListener('change',updatePlan);
   wrap.querySelector('#sleepHours').addEventListener('change',updatePlan);
@@ -2747,7 +2811,7 @@ async function renderSleep(){
   }));
   wrap.querySelectorAll('[data-sleep-edit]').forEach(b => b.addEventListener('click', async () => {
     if(!isViewingToday()) await setViewDate(todayStr());   // "anoche" es siempre la noche que terminó hoy
-    openActivityForm('sueno', byDate.get(todayStr()) || null);
+    openActivityForm('sueno', byDate.get(todayStr()) || null, todayStr());
   }));
 }
 
@@ -3163,7 +3227,8 @@ async function reloadDailyIfNewDay(){
 }
 document.addEventListener('visibilitychange', async () => {
   if(document.visibilityState === 'visible' && user && await reloadDailyIfNewDay()){
-    await Promise.all([renderToday(), renderStats(), renderFavorites(), renderHabitsIfOpen()]);
+    await Promise.all([renderToday(), renderStats(), renderFavorites(), renderHabitsIfOpen(),
+      document.body.dataset.tab === 'fitness' ? fitnessView.render() : Promise.resolve()]);
   }
 });
 
@@ -3481,16 +3546,19 @@ async function buildReport(){
   const to = todayStr();
   const from = range === 'week' ? daysAgoStr(6) : to;
   try{
-    const [entries, water, suppLogs, allSupps] = await Promise.all([
-      getEntriesInRange(user.id, from, to),
+    const owner = user.id;
+    const [entries, water, suppLogs, allSupps, fitness] = await Promise.all([
+      getEntriesInRange(owner, from, to),
       getWaterLogs(user.id, from, to).catch(() => []),
       getSupplementLogsInRange(user.id, from, to).catch(() => []),
-      getSupplements(user.id, true).catch(() => [])
+      getSupplements(owner, true).catch(() => []),
+      getFitness(owner).then(state => fitnessCalendar(state, from, to)).catch(() => null)
     ]);
+    if(user?.id !== owner) return null;
     const suppNames = new Map(allSupps.map(s => [s.id, s.name + (s.dose ? ' ' + s.dose : '')]));
     const text = buildReportText({
       displayName: profile.display_name, fromDate: from, toDate: to, entries, goalsFor,
-      water, suppLogs, suppNames, weights: weights.filter(w => w.log_date >= from && w.log_date <= to)
+      water, suppLogs, suppNames, fitness, weights: weights.filter(w => w.log_date >= from && w.log_date <= to)
     });
     return { text, filename: `asclepio-${profile.display_name}-${to}.txt` };
   }catch(err){ showToast('Error generando reporte: ' + err.message); return null; }

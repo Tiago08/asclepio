@@ -1,4 +1,5 @@
-import { sleepMetrics } from './sleep.js?v=30';
+import { subpages, revealField } from './entryUI.js?v=32';
+import { sleepMetrics } from './sleep.js?v=32';
 
 export const JOURNAL_FIELDS = [
   {key:'intentoDormir',label:'Intentaste dormir',type:'time'},
@@ -84,9 +85,9 @@ export function storeSleepPreferences(userId,p){
   try{localStorage.setItem('asclepio_sleep_'+userId,JSON.stringify(p));return true;}catch{return false;}
 }
 export function wireSleepJournal(card,data,userId){
-  const prefs=sleepPreferences(userId),details=document.createElement('details');
+  const prefs=sleepPreferences(userId),details=document.createElement('div');
   details.className='more-fields sleep-journal';
-  details.innerHTML=`<summary>Añadir detalles de esta noche</summary><p class="form-hint">Todo es opcional. Vacío significa sin registrar. Los hábitos corresponden al día anterior a despertar.</p><details class="journal-settings"><summary>Elegir qué quiero seguir</summary><div class="journal-options">${JOURNAL_FIELDS.map(f=>`<label><input type="checkbox" data-track="${f.key}" ${prefs.fields.includes(f.key)?'checked':''}> ${f.label}</label>`).join('')}</div><p class="form-hint">Tu selección se recuerda en este dispositivo. Los registros se guardan en tu cuenta.</p></details><div class="journal-inputs"></div>`;
+  details.innerHTML=`<p class="form-hint">Solo completa lo que quieras recordar de esa noche.</p><div class="journal-inputs"></div><section class="journal-settings"><div class="journal-options">${JOURNAL_FIELDS.map(f=>`<label><input type="checkbox" data-track="${f.key}" ${prefs.fields.includes(f.key)?'checked':''}> ${f.label}</label>`).join('')}</div><p class="form-hint">Tu selección se recuerda en este dispositivo.</p></section>`;
   const inputs=details.querySelector('.journal-inputs');
   JOURNAL_FIELDS.forEach(f=>{
     const row=document.createElement('div');row.className='field';row.dataset.journalRow=f.key;
@@ -97,6 +98,17 @@ export function wireSleepJournal(card,data,userId){
     else {input.type=f.type;if(f.type==='number'){input.min=f.min??0;input.max=f.max??1440;input.step=1;input.inputMode='numeric';}}
     input.value=value;
     input.addEventListener('input',()=>{if(input.value==='')delete data[f.key];else data[f.key]=input.value;});
+    if(f.type==='choice'){
+      input.hidden=true;
+      const choices=document.createElement('div');choices.className='chip-row';choices.setAttribute('role','group');choices.setAttribute('aria-label',f.label);
+      for(const [value,label] of [['','Sin dato'],['0','No'],['1','Sí']]){
+        const button=document.createElement('button');button.type='button';button.className='chip';button.textContent=label;
+        button.classList.toggle('selected',String(input.value)===value);button.setAttribute('aria-pressed',String(String(input.value)===value));
+        button.onclick=()=>{input.value=value;input.dispatchEvent(new Event('input'));choices.querySelectorAll('button').forEach(b=>{b.classList.toggle('selected',b===button);b.setAttribute('aria-pressed',String(b===button));});};
+        choices.appendChild(button);
+      }
+      row.appendChild(choices);
+    }
     row.hidden=!prefs.fields.includes(f.key) && value==='';row.appendChild(input);inputs.appendChild(row);
   });
   details.querySelectorAll('[data-track]').forEach(input=>input.addEventListener('change',()=>{
@@ -104,11 +116,12 @@ export function wireSleepJournal(card,data,userId){
     details.querySelectorAll('[data-journal-row]').forEach(row=>{row.hidden=!prefs.fields.includes(row.dataset.journalRow) && (data[row.dataset.journalRow]==null || data[row.dataset.journalRow]==='');});
     storeSleepPreferences(userId,prefs);
   }));
+  subpages(details,[{id:'tracking',label:'Elegir qué quiero registrar',nodes:[details.querySelector('.journal-settings')]}],'Detalles de esta noche');
   card.appendChild(details);
 }
 export function validateSleepJournal(card){
   for(const input of card.querySelectorAll('[data-journal]')){
-    if(input.value!=='' && !input.checkValidity()){input.closest('.sleep-journal').open=true;input.closest('.field').hidden=false;input.reportValidity();return false;}
+    if(input.value!=='' && !input.checkValidity()){revealField(input);input.closest('.field').hidden=false;input.reportValidity();return false;}
   }
   return true;
 }
