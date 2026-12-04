@@ -1,6 +1,6 @@
-import { supabase } from './supabaseClient.js?v=34';
-import { USDA_API_KEY } from './config.js?v=34';
-import { dictQueryToEnglish, normalizeText } from './foodDict.js?v=34';
+import { supabase } from './supabaseClient.js?v=35';
+import { USDA_API_KEY } from './config.js?v=35';
+import { dictQueryToEnglish, normalizeText } from './foodDict.js?v=35';
 
 // Campos nutricionales que manejamos en toda la app, en el orden
 // en que se muestran. Un solo lugar para no desincronizar listas.

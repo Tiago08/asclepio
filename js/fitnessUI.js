@@ -1,8 +1,8 @@
-import { getFitness, saveFitnessPlan, updateFitnessBlock } from './fitness.js?v=34';
+import { getFitness, saveFitnessPlan, saveGymWeek, updateFitnessBlock } from './fitness.js?v=35';
 import {
   FITNESS_DAYS, FITNESS_TYPES, addFitnessDays, editableDetails, exerciseRows, fitnessCalendar,
-  fitnessGroup, fitnessType, fitnessWeek, fitnessWeekday, newFitnessBlock
-} from './fitnessSchedule.js?v=34';
+  fitnessCardio, fitnessGroup, fitnessType, fitnessWeek, fitnessWeekday, gymWeek, newFitnessBlock
+} from './fitnessSchedule.js?v=35';
 
 const groups = [['training', 'Entrenamiento'], ['extras', 'Complementarios'], ['recovery', 'Recuperación']];
 const icons = {
@@ -29,6 +29,16 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
   const attr = value => esc(value).replaceAll('"', '&quot;');
   const expanded = new Set();
   let request = 0;
+  const cardioLabels = [['modality','Modalidad'], ['duration','Duración'], ['intensity','Intensidad']];
+  const cardioInputs = (block, prefix) => `<div class="fitness-cardio-fields">${cardioLabels.map(([key, label]) =>
+    `<div class="field"><label for="${prefix}-${key}">${label}</label><input type="text" id="${prefix}-${key}" data-cardio="${key}" maxlength="80" value="${attr(block.cardio?.[key] || '')}"></div>`
+  ).join('')}</div>`;
+  const cardioLine = block => {
+    const cardio = fitnessCardio(block);
+    return cardio ? Object.values(cardio).join(' · ') : '';
+  };
+  const readCardio = node => Object.fromEntries([...node.querySelectorAll('[data-cardio]')].map(input => [input.dataset.cardio, input.value.trim()]));
+  const partialCardio = cardio => Object.values(cardio || {}).some(Boolean) && !fitnessCardio({type:'gym', cardio});
 
   async function render(selected = today(), { focusDay = false, restoreScroll = 0, quiet = false } = {}){
     const owner = userId();
@@ -68,6 +78,7 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
       const gym = block.type === 'gym' && block.title;
       const title = gym ? block.title : name;
       const subtitle = [gym ? type.label : '', block.optional ? 'Opcional' : ''].filter(Boolean).join(' · ');
+      const cardio = cardioLine(block);
       const id = attr(block.id);
       const rows = exerciseRows(block);
       const open = expanded.has(block.id);
@@ -75,7 +86,7 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
       const checkable = selected === now && !status;
       const actionable = selected >= now && !block.done && !status;
       const infoId = 'fitness-exercises-' + group + '-' + index;
-      const label = `<span class="fitness-kind">${icon(group)}</span><span class="fitness-item-name"><strong>${esc(title)}</strong>${subtitle ? `<small>${esc(subtitle)}</small>` : ''}</span>`;
+      const label = `<span class="fitness-kind">${icon(group)}</span><span class="fitness-item-name"><strong>${esc(title)}</strong>${subtitle ? `<small>${esc(subtitle)}</small>` : ''}${cardio ? `<small class="fitness-cardio">${esc(cardio)}</small>` : ''}</span>`;
       return `<article class="fitness-block${status ? ' is-inactive' : ''}" data-fitness-block="${id}">
         <div class="fitness-block-top">
           ${rows.length ? `<button class="fitness-expand" type="button" data-fitness-expand aria-expanded="${open}" aria-controls="${infoId}">${label}${icon('down')}</button>`
@@ -116,6 +127,7 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
         <i class="${day.blocks.some(block => block.status === 'scheduled') ? 'has-fitness' : ''}" aria-hidden="true"></i>
       </button>`).join('')}</div>
     </section>
+    ${now >= monday && now <= sunday ? '<button class="btn-link fitness-reorganize" type="button" data-fitness-reorganize>Reorganizar esta semana</button>' : ''}
     <div class="fitness-day-heading">
       <h2 class="fitness-date">${esc(longDate(selected))}</h2>
       ${selected === now ? '' : '<button class="btn-link" type="button" data-fitness-today>Hoy</button>'}
@@ -168,6 +180,8 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
     const goToday = area.querySelector('[data-fitness-today]');
     if(goToday) goToday.onclick = () => render(today(), { focusDay:true });
     area.querySelector('[data-fitness-edit]').onclick = () => showEditor(state, owner, now, selected);
+    const reorganize = area.querySelector('[data-fitness-reorganize]');
+    if(reorganize) reorganize.onclick = () => showGymWeek(state, owner, now, selected);
 
     area.querySelectorAll('[data-fitness-block]').forEach(article => {
       const block = blocks.find(item => item.id === article.dataset.fitnessBlock);
@@ -210,6 +224,102 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
       };
     });
   }
+  function showGymWeek(state, owner, date, selected){
+    const week = gymWeek(state, date);
+    const availability = new Set(week.available);
+    const drafts = week.sessions.map(block => ({
+      ...block, target: block.status === 'skipped' ? 'skip' : availability.has(block.date) && block.status === 'scheduled' ? block.date : ''
+    }));
+    const baseline = new Map(drafts.map(block => [block.id, { ...block }]));
+    area.innerHTML = `<button class="btn-link back-link" type="button" data-fitness-back>‹ Fitness</button>
+      <h1 class="fitness-title">Reorganizar esta semana</h1>
+      <p class="fitness-date">${esc(shortDate(week.from))} – ${esc(shortDate(week.to))}</p>
+      <form class="fitness-editor">
+        <fieldset class="fitness-availability"><legend>Días disponibles</legend>${week.available.map(day =>
+          `<label><input type="checkbox" value="${day}" checked> ${esc(longDate(day))}</label>`
+        ).join('')}</fieldset>
+        <div class="fitness-blocks" data-fitness-draft></div>
+        <button class="btn-ghost" type="button" data-fitness-add>Agregar sesión para esta semana</button>
+        <p class="fitness-note" data-fitness-message role="status"></p>
+        <button class="btn-primary" type="submit" style="--cat-color:var(--c-gym)">Guardar esta semana</button>
+      </form>`;
+    const form = area.querySelector('form');
+    const fields = form.querySelector('[data-fitness-draft]');
+    const message = form.querySelector('[data-fitness-message]');
+
+    function dayOptions(block){
+      return [...availability].sort().map(day => `<option value="${day}" ${block.target === day ? 'selected' : ''}>${esc(longDate(day))}</option>`).join('');
+    }
+
+    function draftRows(){
+      fields.innerHTML = drafts.map((block, index) => `<fieldset class="fitness-block fitness-draft">
+        <legend>${esc(block.custom ? 'Sesión adicional' : block.title || 'Gimnasio')}</legend>
+        ${block.done ? `<small>${esc(longDate(block.date))} · Completada</small>` : `
+          ${!block.custom ? `<small class="fitness-week-origin">${esc(longDate(block.date))}${block.status === 'skipped' ? ' · Omitida' : ''}</small>` : ''}
+          <div class="field"><label for="gymDay${index}">Asignar a</label><select id="gymDay${index}" data-gym-target>
+            <option value="">${block.custom ? 'Elige un día' : 'Sin cambios'}</option>${dayOptions(block)}
+            ${block.custom ? '' : `<option value="skip" ${block.target === 'skip' ? 'selected' : ''}>Omitir esta semana</option>`}
+          </select></div>
+          ${block.materialized ? '' : `<details class="fitness-week-meta" ${block.custom ? 'open' : ''}>
+            <summary>Nombre y cardio</summary>
+            <div class="field"><label for="gymTitle${index}">Nombre de la sesión</label><input type="text" id="gymTitle${index}" value="${attr(block.title)}" maxlength="80" data-gym-title></div>
+            ${cardioInputs(block, 'gymCardio'+index)}
+          </details>`}
+          ${block.custom ? '<button class="btn-link" type="button" data-gym-remove>Quitar sesión adicional</button>' : ''}`}
+      </fieldset>`).join('') || '<p class="fitness-empty">Sin sesiones de gimnasio esta semana.</p>';
+      [...fields.querySelectorAll('fieldset')].forEach((node, i) => {
+        const block = drafts[i];
+        node.oninput = ({ target }) => {
+          if(target.hasAttribute('data-gym-target')) block.target = target.value;
+          if(target.hasAttribute('data-gym-title')) block.title = target.value.trim();
+          if(target.hasAttribute('data-cardio')) block.cardio = readCardio(node);
+        };
+        const remove = node.querySelector('[data-gym-remove]');
+        if(remove) remove.onclick = () => { drafts.splice(i, 1); draftRows(); };
+      });
+    }
+
+    form.querySelector('.fitness-availability').onchange = ({ target }) => {
+      if(target.checked) availability.add(target.value);
+      else{
+        availability.delete(target.value);
+        drafts.forEach(block => { if(block.target === target.value) block.target = ''; });
+      }
+      draftRows();
+    };
+    form.querySelector('[data-fitness-add]').onclick = () => {
+      drafts.push({ ...newFitnessBlock('gym'), custom:true, target:'' });
+      draftRows();
+      fields.querySelector('fieldset:last-child select').focus();
+    };
+    area.querySelector('[data-fitness-back]').onclick = () => render(selected);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const changes = drafts.filter(block => {
+        const original = baseline.get(block.id);
+        return block.custom || !block.done && block.target && (block.target !== original.target ||
+          block.target !== 'skip' && (block.title !== original.title || cardioLine(block) !== cardioLine(original) || partialCardio(block.cardio)));
+      });
+      if(date !== today()) { message.textContent = 'La fecha cambió. Vuelve a abrir el organizador.'; return; }
+      if(changes.some(block => block.target !== 'skip' && (!block.title || !block.target || partialCardio(block.cardio)))){
+        message.textContent = 'Elige un día y escribe el nombre de cada sesión. Si añades cardio, completa los tres campos.';
+        return;
+      }
+      if(!changes.length){ await render(selected); return; }
+      const controls = [...area.querySelectorAll('select, button, input')];
+      controls.forEach(control => { control.disabled = true; });
+      message.textContent = 'Guardando…';
+      try{
+        await saveGymWeek(owner, date, changes, state.revision);
+        if(userId() === owner){ await render(selected); notify('Semana reorganizada'); }
+      }catch(err){
+        controls.forEach(control => { control.disabled = false; });
+        message.textContent = err.message || 'No se pudo guardar esta semana.';
+      }
+    };
+    draftRows();
+  }
+
   function showEditor(state, owner, date, selected){
     const plan = fitnessWeek(state, date).map(blocks => blocks.map(block => ({ ...block, details: editableDetails(block) })));
     let weekday = (new Date(`${date}T12:00:00`).getDay() + 6) % 7;
@@ -234,6 +344,7 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
         <div class="field"><label for="fitnessType${i}">Actividad</label><select id="fitnessType${i}" data-fitness-field="type">${FITNESS_TYPES.map(({key,label}) => `<option value="${esc(key)}" ${block.type === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></div>
         <div class="field"><label for="fitnessTitle${i}">Nombre de la sesión</label><input id="fitnessTitle${i}" type="text" data-fitness-field="title" value="${attr(block.title)}" maxlength="80"></div>
         <div class="field" ${block.type === 'gym' ? 'hidden' : ''}><label for="fitnessDetails${i}">Ejercicios e instrucciones</label><textarea id="fitnessDetails${i}" data-fitness-field="details" placeholder="Ejercicio · series, repeticiones o tiempo" rows="4" maxlength="4000">${esc(block.details)}</textarea></div>
+        <details class="fitness-week-meta" data-template-cardio ${block.type === 'gym' ? '' : 'hidden'}><summary>Cardio de la sesión</summary>${cardioInputs(block,'templateCardio'+i)}</details>
         <label class="fitness-optional"><input type="checkbox" data-fitness-field="optional" ${block.optional ? 'checked' : ''}> Opcional</label>
         <button class="btn-link" type="button" data-fitness-remove>Quitar bloque</button>
       </fieldset>`).join('') || '<p class="fitness-empty">Día de descanso</p>';
@@ -241,10 +352,14 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
       [...fields.querySelectorAll('fieldset')].forEach((fieldset, i) => {
         const block = plan[weekday][i];
         fieldset.oninput = ({ target }) => {
+          if(target.hasAttribute('data-cardio')) block.cardio = readCardio(fieldset);
           const field = target.dataset.fitnessField;
           if(!field) return;
           block[field] = field === 'optional' ? target.checked : target.value;
-          if(field === 'type') fieldset.querySelector('textarea').parentElement.hidden = target.value === 'gym';
+          if(field === 'type'){
+            fieldset.querySelector('textarea').parentElement.hidden = target.value === 'gym';
+            fieldset.querySelector('[data-template-cardio]').hidden = target.value !== 'gym';
+          }
         };
         fieldset.querySelector('[data-fitness-remove]').onclick = () => {
           plan[weekday].splice(i, 1);
@@ -262,6 +377,14 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
     area.querySelector('[data-fitness-back]').onclick = () => render(selected);
     form.onsubmit = async event => {
       event.preventDefault();
+      const incompleteCardio = plan.findIndex(blocks => blocks.some(block => block.type === 'gym' && partialCardio(block.cardio)));
+      if(incompleteCardio !== -1){
+        weekday = incompleteCardio;
+        picker.value = weekday;
+        renderDraft();
+        message.textContent = 'Completa modalidad, duración e intensidad para guardar el cardio.';
+        return;
+      }
       const unnamedGym = plan.findIndex(blocks => blocks.some(block => block.type === 'gym' && !block.title.trim()));
       if(unnamedGym !== -1){
         weekday = unnamedGym;

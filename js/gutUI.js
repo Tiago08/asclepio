@@ -1,5 +1,5 @@
-import { subpages, flattenDetails, revealField } from './entryUI.js?v=34';
-import { GUT_SOURCES,GUT_FOODS,gutStorage,gutLevel,bowelText,normalizeBowel,digestiveNutrition,digestiveAlarms,validateProbiotic,digestiveModel,digestiveAssociations } from './gut.js?v=34';
+import { subpages, flattenDetails, revealField } from './entryUI.js?v=35';
+import { GUT_SOURCES,GUT_FOODS,gutStorage,gutLevel,bowelText,normalizeBowel,digestiveNutrition,digestiveAlarms,validateProbiotic,digestiveModel,digestiveAssociations } from './gut.js?v=35';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const link=key=>`<a href="${GUT_SOURCES[key].url}" target="_blank" rel="noopener">${GUT_SOURCES[key].label}</a>`;
 const field=(id,label,value='',type='text',extra='')=>`<div class="field"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(value)}" ${extra}></div>`;

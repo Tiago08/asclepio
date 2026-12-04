@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  exerciseRows, fitnessCalendar, fitnessChange, fitnessGroup, fitnessWeek, withFitnessPlan
+  exerciseRows, fitnessCalendar, fitnessCardio, fitnessChange, fitnessGroup, fitnessWeek, gymWeek, withFitnessPlan, withGymWeek
 } from '../js/fitnessSchedule.js';
 
 const monday = '2026-11-30';
@@ -85,4 +85,37 @@ test('editing the template is forward only and dated snapshots take precedence',
   assert.equal(active({ ...state, plan: edit.plan }, monday).find(block => block.type === 'casa').done, true);
   assert.deepEqual(active({ ...state, plan: edit.plan }, friday).map(block => block.title), ['Upper A','Upper B']);
   assert.throws(() => act(state, monday, 'grip', 'skip'), /completado/);
+});
+
+test('reorganizes the remaining dates without editing the template or other activities', () => {
+  const saturday = '2026-12-05', sunday = '2026-12-06';
+  const abs = gym('abs','ABS + cardio largo');
+  const saturdayBox = { id:'box', type:'boxeo', title:'Técnico' };
+  const state = act(plan(), monday, 'grip', 'done', true);
+  state.plan = [{ date:monday, days:[...week.slice(0,5), [abs, saturdayBox], [mobility]] }];
+  const originalPlan = structuredClone(state.plan);
+  const cardio = { modality:'Bicicleta estática', duration:'25–30 minutos', intensity:'Intensidad conversacional' };
+  assert.deepEqual(gymWeek(state, friday).available, [friday,saturday,sunday]);
+  const { rows } = withGymWeek(state, friday, [
+    { id:monday+':a', target:friday }, { id:wednesday+':b', target:sunday },
+    { id:friday+':c', target:'skip' }, { id:saturday+':abs', target:saturday, title:'ABS + cardio', cardio }
+  ]);
+  state.schedule.push(...rows);
+  assert.deepEqual(state.plan, originalPlan);
+  assert.equal(active(state, monday).find(block => block.type === 'casa').done, true);
+  assert.deepEqual(active(state, friday).map(block => block.title || block.type), ['Upper A','core']);
+  assert.deepEqual(active(state, saturday).map(block => block.title), ['ABS + cardio','Técnico']);
+  assert.deepEqual(fitnessCardio(active(state, saturday)[0]), cardio);
+  assert.deepEqual(active(state, sunday).map(block => block.title || block.type), ['Upper B','movilidad']);
+  assert.deepEqual(active(state, '2026-12-07').map(block => block.title || block.type), ['Upper A','Agarre','movilidad']);
+  assert.throws(() => withGymWeek(state, friday, [{ id:saturday+':abs', target:'2026-12-07' }]), /esta semana/);
+});
+
+test('swaps gym sessions in one update and protects completed sessions', () => {
+  const state = act(plan(), monday, 'a', 'done', true);
+  assert.throws(() => withGymWeek(state, monday, [{ id:monday+':a', target:wednesday }]), /completadas/);
+  const { rows } = withGymWeek(state, monday, [
+    { id:wednesday+':b', target:friday }, { id:friday+':c', target:wednesday }
+  ]);
+  assert.deepEqual(rows.map(row => [row.block.title,row.scheduled_date]), [['Upper B',friday],['Upper C',wednesday]]);
 });

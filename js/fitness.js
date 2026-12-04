@@ -1,7 +1,7 @@
-import { supabase } from './supabaseClient.js?v=34';
-import { addFitnessDays, fitnessChange, withFitnessPlan } from './fitnessSchedule.js?v=34';
+import { supabase } from './supabaseClient.js?v=35';
+import { addFitnessDays, fitnessChange, fitnessWeekday, withFitnessPlan, withGymWeek } from './fitnessSchedule.js?v=35';
 
-export { FITNESS_TYPES, FITNESS_DAYS, fitnessWeek, fitnessCalendar, newFitnessBlock } from './fitnessSchedule.js?v=34';
+export { FITNESS_TYPES, FITNESS_DAYS, fitnessWeek, fitnessCalendar, newFitnessBlock } from './fitnessSchedule.js?v=35';
 
 export async function getFitness(userId, from, to) {
   const template = await supabase.from('fitness_templates').select('plan,revision,native_from')
@@ -48,4 +48,12 @@ export function saveFitnessPlan(userId, date, days, expectedPlan) {
 export function updateFitnessBlock(userId, change) {
   const to = typeof change.target === 'string' && change.target > change.date ? change.target : change.date;
   return updateFitness(userId, change.today, to, state => fitnessChange(state, change));
+}
+
+export function saveGymWeek(userId, today, changes, expectedRevision) {
+  const monday = addFitnessDays(today, -fitnessWeekday(today));
+  return updateFitness(userId, monday, addFitnessDays(monday, 6), state => {
+    if(state.revision !== expectedRevision) throw new Error('La semana cambió. Vuelve a abrir el organizador.');
+    return withGymWeek(state, today, changes);
+  });
 }

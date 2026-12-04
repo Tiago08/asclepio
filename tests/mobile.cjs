@@ -254,7 +254,7 @@ export const supabase = {
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('asclepio_sleep_test-user')).fields.includes('ruido')),true);
   assert.equal(await page.evaluate(()=>window.db.activity_logs[0].data.duracion_h),7.5);
   await page.locator('button[data-tab="ranking"]').click();
-  const ranking=await page.evaluate(async()=> (await import('/js/activity.js?v=34')).getRanking('2000-01-01'));
+  const ranking=await page.evaluate(async()=> (await import('/js/activity.js?v=35')).getRanking('2000-01-01'));
   assert.equal(ranking[0].points_total,1100);
   const pointReads=await page.evaluate(()=>window.reads.filter(t=>t==='daily_points').length);
   await page.locator('[data-rank-mode="total"]').click();
@@ -264,16 +264,16 @@ export const supabase = {
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=390),true,tab+' sin desbordamiento');
   }
   const metrics=await page.evaluate(async()=>{
-   const m=await import('/js/sleep.js?v=34');
+   const m=await import('/js/sleep.js?v=35');
    return [m.sleepMetrics({horaDormir:'23:30',horaDespertar:'07:00',despierto_min:30}),m.sleepMetrics({horaDormir:'07:00',horaDespertar:'07:00'}),m.sleepScore([],420)];
   });
   assert.equal(metrics[0].dur,420);assert.equal(metrics[1].dur,null);assert.equal(metrics[2],null);
-  const invalid=await page.evaluate(async()=> (await import('/js/health.js?v=34')).suggestGoals({sex:'hombre',height_cm:175,birth_year:2020,training_days:3},75));
+  const invalid=await page.evaluate(async()=> (await import('/js/health.js?v=35')).suggestGoals({sex:'hombre',height_cm:175,birth_year:2020,training_days:3},75));
   assert.equal(invalid,null);
   // Límites del cálculo y sueño cruzando medianoche, sin datos suficientes.
   const boundary=await page.evaluate(async()=>{
-   const {suggestGoals}=await import('/js/health.js?v=34');
-   const {sleepMetrics,sleepScore}=await import('/js/sleep.js?v=34');
+   const {suggestGoals}=await import('/js/health.js?v=35');
+   const {sleepMetrics,sleepScore}=await import('/js/sleep.js?v=35');
    const s=suggestGoals({sex:'hombre',height_cm:175.5,birth_year:2001,training_days:0,pace_kg_week:-0.75},74.5,2026);
    return {floor:s.goals.goal_kcal>=10*74.5+6.25*175.5-5*25+5,
     awake:sleepMetrics({horaDormir:'23:00',horaDespertar:'07:00',despierto_min:480}).dur,
@@ -320,8 +320,8 @@ export const supabase = {
    await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'sueno.png'),fullPage:true});
   }
   const nutrientChecks=await page.evaluate(async()=>{
-   const {microTotals,microStatus,microTargets}=await import('/js/micros.js?v=34');
-   const {usdaFoodToRow}=await import('/js/foods.js?v=34');
+   const {microTotals,microStatus,microTargets}=await import('/js/micros.js?v=35');
+   const {usdaFoodToRow}=await import('/js/foods.js?v=35');
    const a=microTotals([{iron_mg:0,micros:{zinc_mg:1}},{iron_mg:null,micros:{zinc_mg:''}}]);
    const target=microTargets('mujer',30,2000).find(t=>t.key==='iron_mg');
    const converted=usdaFoodToRow({fdcId:1,description:'Test',foodNutrients:[
@@ -369,7 +369,7 @@ export const supabase = {
   await page.waitForFunction(()=>document.querySelector('#microArea').textContent.includes('1 de 7 modelos superan la referencia'));
   assert.equal(await page.evaluate(()=>window.writes.length),beforeEstimate,'Entrenar no escribe datos');
   await page.evaluate(async()=>{
-   const {BASICS}=await import('/js/basics.js?v=34');
+   const {BASICS}=await import('/js/basics.js?v=35');
    const f={...BASICS.find(f=>f.name==='Avena en hojuelas'),id:'synthetic-food',usda_fdc_id:'synthetic-food',name:'Prueba ML'};
    f.micros={...f.micros};delete f.micros.zinc_mg;
    window.db.foods.push(f);
@@ -395,8 +395,8 @@ export const supabase = {
   await page.locator('[data-complete-date]').first().check();
   const learningWrites=await page.evaluate(()=>window.writes.length);
   await page.evaluate(async()=>{
-   const {foodSignature}=await import('/js/intelligence.js?v=34');
-   const {suggestGoals}=await import('/js/health.js?v=34');
+   const {foodSignature}=await import('/js/intelligence.js?v=35');
+   const {suggestGoals}=await import('/js/health.js?v=35');
    const day=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
    const body=window.db.body_profiles[0],prior=suggestGoals(body,80).tdee,actual=prior+400;
    const foods=[],weights=[],completed={};
@@ -502,6 +502,13 @@ export const supabase = {
   await weekday.selectOption(originalDay);
   assert.equal(await fitness.getByLabel('Nombre de la sesión').first().inputValue(),'Upper "A"');
   await fitness.getByRole('button',{name:'Guardar semana'}).tap();
+  await fitness.getByRole('button',{name:'Reorganizar esta semana',exact:true}).tap();
+  const weeklyGym = fitness.getByRole('group',{name:'Upper "A"',exact:true});
+  await weeklyGym.getByText('Nombre y cardio',{exact:true}).tap();
+  await weeklyGym.getByLabel('Modalidad',{exact:true}).fill('Bicicleta estática');
+  await weeklyGym.getByLabel('Duración',{exact:true}).fill('25–30 minutos');
+  await weeklyGym.getByLabel('Intensidad',{exact:true}).fill('Intensidad conversacional');
+  await fitness.getByRole('button',{name:'Guardar esta semana',exact:true}).tap();
   const gym = fitness.getByRole('checkbox',{name:'Gimnasio · Upper "A"'});
   const gymCard = fitness.locator('article').filter({has: page.getByRole('checkbox',{name:'Gimnasio · Upper "A"'})});
   const home = fitness.getByRole('checkbox',{name:'En casa · Agarre'});
@@ -510,7 +517,8 @@ export const supabase = {
   assert.ok(fitnessTitle.y >= appHeader.y + appHeader.height,'El encabezado de Fitness queda debajo del encabezado de la app');
   assert.equal(await fitness.locator('[data-fitness-day]').count(),7);
   assert.equal(await gymCard.locator('.fitness-item-name > strong').textContent(),'Upper "A"');
-  assert.equal(await gymCard.locator('.fitness-item-name > small').textContent(),'Gimnasio');
+  assert.equal(await gymCard.locator('.fitness-item-name > small').first().textContent(),'Gimnasio');
+  assert.equal(await gymCard.locator('.fitness-cardio').textContent(),'Bicicleta estática · 25–30 minutos · Intensidad conversacional');
   assert.equal(await fitness.getByText('Hand gripper',{exact:true}).isVisible(),false);
   await fitness.getByRole('button',{name:'En casa · Agarre',exact:true}).tap();
   assert.equal(await fitness.getByText('Hand gripper',{exact:true}).isVisible(),true);

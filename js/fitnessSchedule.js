@@ -48,6 +48,18 @@ export function newFitnessBlock(type) {
   return { id: crypto.randomUUID(), type, title: '', details: '', optional: false };
 }
 
+const cardioKeys = ['modality', 'duration', 'intensity'];
+
+export function fitnessCardio(block) {
+  if (block.type !== 'gym' || !cardioKeys.every(key => typeof block.cardio?.[key] === 'string' && block.cardio[key].trim())) return null;
+  return Object.fromEntries(cardioKeys.map(key => [key, block.cardio[key].trim()]));
+}
+
+function gymCardioFields(block) {
+  const cardio = fitnessCardio(block);
+  return cardio ? { cardio } : {};
+}
+
 function templateFor(state, date) {
   return state.plan.findLast(version => version.date <= date);
 }
@@ -65,7 +77,7 @@ export function withFitnessPlan(state, date, days) {
     date: effective,
     days: days.map(blocks => blocks.filter(inTemplate).map(block => ({
       id: block.id, type: block.type, title: block.title.trim(),
-      details: editableDetails(block), optional: Boolean(block.optional)
+      details: editableDetails(block), optional: Boolean(block.optional), ...gymCardioFields(block)
     })))
   });
   return { plan, effective };
@@ -103,8 +115,39 @@ function datedRow(block, date, status) {
   const { id, type, title, details, optional, originalDate, position } = block;
   return {
     id, original_date: originalDate, scheduled_date: date, position, status,
-    block: { type, title, details, optional }
+    block: { type, title, details, optional, ...gymCardioFields(block) }
   };
+}
+
+export function gymWeek(state, today) {
+  const from = addFitnessDays(today, -fitnessWeekday(today));
+  const to = addFitnessDays(from, 6);
+  const materialized = new Set(state.schedule.map(row => row.id));
+  const days = fitnessCalendar(state, from, to);
+  const sessions = days.flatMap(day => day.blocks.filter(block => block.type === 'gym' && block.status !== 'rescheduled'))
+    .map(block => ({ ...block, materialized: materialized.has(block.id) }));
+  return { from, to, available: days.map(day => day.date).filter(date => date >= today), sessions };
+}
+
+export function withGymWeek(state, today, changes) {
+  const week = gymWeek(state, today);
+  const sessions = new Map(week.sessions.map(block => [block.id, block]));
+  const rows = changes.map(({ id, target, title, cardio, custom }) => {
+    const source = sessions.get(id);
+    if (source?.done) throw new Error('Las sesiones completadas se mantienen en su fecha.');
+    if (target !== 'skip' && !week.available.includes(target)) throw new Error('Elige un día disponible de esta semana.');
+    if (custom) {
+      if (source || target === 'skip' || !title?.trim()) throw new Error('Elige un día y escribe el nombre de la sesión.');
+      return datedRow({ id, type:'gym', title:title.trim(), details:'', optional:false, cardio,
+        originalDate:target, position:0 }, target, 'scheduled');
+    }
+    if (!source) throw new Error('La sesión cambió. Vuelve a abrir la semana.');
+    if (target === 'skip') return datedRow(source, source.date, 'skipped');
+    // Una sesión fechada conserva la ficha de gimnasio que ya tenía al guardarse.
+    const block = source.materialized ? source : { ...source, title:title?.trim() || source.title, cardio:cardio ?? source.cardio };
+    return datedRow(block, target, 'scheduled');
+  });
+  return { rows };
 }
 
 export function fitnessChange(state, { date, id, action, target, today }) {
