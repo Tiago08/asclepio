@@ -52,8 +52,8 @@ No hay que crear sus cuentas a mano: les pasas el link de GitHub Pages, cada uno
 ## 4. Uso diario
 
 - En Hoy puedes registrar comida, baño, sueño, energía o una nota.
-- En Fitness puedes editar tu semana y marcar cada bloque del día. Si queda pendiente el gimnasio, los bloques por completar y el resto de la planificación pasan un día. También puedes aplazar el plan de hoy y deshacer ese aplazamiento desde la pestaña.
-- Para habilitar Fitness en una instalación existente, ejecuta `sql/fitness.sql` en el SQL Editor de Supabase. Cada cuenta empieza con su propia planificación, que puede editar desde la pestaña.
+- En Fitness puedes consultar la semana, editar la plantilla y marcar los bloques del día. Usa las opciones de un bloque para reprogramarlo u omitirlo. La movilidad se registra en su día.
+- En el SQL Editor de Supabase, ejecuta `sql/fitness_calendar.sql` después de `sql/fitness.sql`. La migración conserva las plantillas y el historial anteriores.
 - Al buscar una comida, busca primero en lo que ustedes ya cargaron (incluye los 53 alimentos venezolanos) y en paralelo en la base de datos de USDA (miles de alimentos con micronutrientes). Si no aparece, "agregar un alimento nuevo" lo guarda para todo el grupo.
 - Los favoritos (tus comidas más registradas) aparecen arriba para loguearlas en un toque.
 - Los anillos muestran tu progreso del día contra tus metas (editables en la pestaña **Datos**, por defecto 2000 kcal / 150 g proteína / 250 g carbos / 65 g grasa).

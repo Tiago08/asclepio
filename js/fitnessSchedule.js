@@ -1,102 +1,137 @@
 export const FITNESS_DAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 
 export const FITNESS_TYPES = [
-  { key: 'gym', label: 'Gimnasio' },
-  { key: 'casa', label: 'En casa' },
-  { key: 'core', label: 'Core' },
-  { key: 'movilidad', label: 'Movilidad' },
-  { key: 'cardio', label: 'Cardio' },
-  { key: 'futbol', label: 'Fútbol' },
-  { key: 'boxeo', label: 'Boxeo' },
-  { key: 'pliometria', label: 'Pliometría' }
+  { key: 'gym', label: 'Gimnasio', group: 'training', mode: 'sequence' },
+  { key: 'cardio', label: 'Cardio', group: 'training', mode: 'flexible' },
+  { key: 'casa', label: 'En casa', group: 'extras', mode: 'flexible' },
+  { key: 'core', label: 'Core', group: 'extras', mode: 'flexible' },
+  { key: 'boxeo', label: 'Boxeo', group: 'extras', mode: 'flexible' },
+  { key: 'futbol', label: 'Fútbol', group: 'extras', mode: 'flexible' },
+  { key: 'potencia', label: 'Potencia', group: 'extras', mode: 'flexible' },
+  { key: 'pliometria', label: 'Pliometría', group: 'extras', mode: 'flexible' },
+  { key: 'movilidad', label: 'Movilidad', group: 'recovery', mode: 'daily' }
 ];
 
-function addDays(date, count) {
-  const day = new Date(`${date}T12:00:00Z`);
+export const fitnessType = key => FITNESS_TYPES.find(type => type.key === key);
+export const fitnessGroup = block => block.type === 'casa' && /^recuperaci[oó]n\b/i.test(block.title)
+  ? 'recovery' : fitnessType(block.type)?.group || 'extras';
+const nameOnly = type => type === 'gym' || type === 'cardio';
+const inactive = block => block.suspended === true || ['suspended', 'suspendida', 'suspendido'].includes(block.status);
+
+export function addFitnessDays(date, count) {
+  const day = new Date(date + 'T12:00:00Z');
   day.setUTCDate(day.getUTCDate() + count);
   return day.toISOString().slice(0, 10);
 }
 
-function weekday(date) {
-  return (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7;
+export function fitnessWeekday(date) {
+  return (new Date(date + 'T12:00:00Z').getUTCDay() + 6) % 7;
 }
 
-export function newFitnessBlock(type, title = '', details = '', optional = false) {
-  return { id: crypto.randomUUID(), type, title, details: type === 'gym' ? '' : details, optional };
+export function exerciseRows(block) {
+  if (nameOnly(block.type)) return [];
+  return String(block.details || '').split('\n')
+    .map(line => line.trim())
+    .filter(line => line && !/^[-•\s]*(?:\*\*)?pallof\b/i.test(line))
+    .map(line => {
+      const [name, ...dose] = line.split(/\s+·\s+/);
+      return { name, dose: dose.join(' · ') };
+    });
+}
+
+export function editableDetails(block) {
+  return exerciseRows(block).map(({ name, dose }) => [name, dose].filter(Boolean).join(' · ')).join('\n');
+}
+
+export function newFitnessBlock(type) {
+  return { id: crypto.randomUUID(), type, title: '', details: '', optional: false };
+}
+
+function templateFor(state, date) {
+  return state.plan.findLast(version => version.date <= date);
 }
 
 export function fitnessWeek(state, date) {
-  // Include an edit queued for tomorrow when today's progress already exists.
-  const version = state.plan.findLast(plan => plan.date <= addDays(date, 1));
-  return version?.days ?? FITNESS_DAYS.map(() => []);
+  return (templateFor(state, addFitnessDays(date, 1))?.days ?? FITNESS_DAYS.map(() => []))
+    .map(blocks => blocks.filter(block => !inactive(block)));
 }
 
 export function withFitnessPlan(state, date, days) {
-  const marks = state.history[date];
-  const effectiveDate = marks?.done.length || marks?.postponed ? addDays(date, 1) : date;
-  const plan = state.plan.filter(version => version.date < effectiveDate);
+  const effective = state.schedule.some(row => row.original_date === date || row.scheduled_date === date)
+    ? addFitnessDays(date, 1) : date;
+  const plan = state.plan.filter(version => version.date < effective);
   plan.push({
-    date: effectiveDate,
-    days: days.map(blocks => blocks.map(({ id, type, title, details, optional }) => ({
-      id, type, title: title.trim(), details: type === 'gym' ? '' : details.trim(), optional: Boolean(optional)
+    date: effective,
+    days: days.map(blocks => blocks.filter(block => !inactive(block)).map(block => ({
+      id: block.id, type: block.type, title: block.title.trim(),
+      details: editableDetails(block), optional: Boolean(block.optional)
     })))
   });
-  return { ...state, plan };
+  return { plan, effective };
 }
 
-/** Resolve the shifted calendar and retain completed entries on their original dates. */
+function occurrences(state, date) {
+  if (state.nativeFrom && date < state.nativeFrom) return [];
+  const blocks = templateFor(state, date)?.days[fitnessWeekday(date)] ?? [];
+  return blocks.filter(block => !inactive(block)).map((block, position) => ({
+    id: date + ':' + block.id, original_date: date, scheduled_date: date,
+    block, position, status: 'scheduled'
+  }));
+}
+
 export function fitnessCalendar(state, from, to) {
-  if (!state.plan.length) return [];
-
+  const saved = new Map(state.schedule.map(row => [row.id, row]));
   const days = [];
-  const start = state.plan[0].date;
-  let scheduledFor = start;
-  let versionIndex = 0;
-  const carriedDone = new Set();
-
-  for (let date = start; date <= to; date = addDays(date, 1)) {
-    while (state.plan[versionIndex + 1]?.date <= date) versionIndex++;
-    const planDay = weekday(scheduledFor);
-    const marks = state.history[date];
-    const blocks = state.plan[versionIndex].days[planDay]
-      .filter(block => !carriedDone.has(block.id))
-      .map(block => ({ ...block, done: marks?.done.includes(block.id) ?? false, moved: scheduledFor !== date }));
-    const canPostpone = blocks.some(block => block.type === 'gym' && !block.done);
-    const postponed = canPostpone && (date < to || marks?.postponed === true);
-
-    if (date >= from) {
-      days.push({ date, scheduledFor, planDay, blocks, canPostpone, postponed,
-        postponedTo: postponed ? addDays(date, 1) : null });
-    }
-
-    if (postponed) {
-      for (const block of blocks) if (block.done) carriedDone.add(block.id);
-    } else {
-      carriedDone.clear();
-      scheduledFor = addDays(scheduledFor, 1);
-    }
+  for (let date = from; date <= to; date = addFitnessDays(date, 1)) {
+    const dated = state.schedule.filter(row => row.scheduled_date === date || row.original_date === date);
+    const projected = occurrences(state, date).filter(row => !saved.has(row.id));
+    const blocks = [...projected, ...dated]
+      .filter(row => !inactive(row.block) || (row.scheduled_date === date && row.done))
+      .sort((a, b) => a.original_date.localeCompare(b.original_date) || a.position - b.position)
+      .map(row => ({
+        ...row.block, id: row.id, done: row.scheduled_date === date && Boolean(row.done), date, originalDate: row.original_date,
+        scheduledDate: row.scheduled_date, status: row.scheduled_date !== date ? 'rescheduled' : row.status,
+        position: row.position
+      }));
+    days.push({ date, blocks });
   }
-
   return days;
 }
 
-export function withFitnessMark(state, date, blockId, done) {
-  const day = fitnessCalendar(state, date, date)[0];
-  const block = day?.blocks.find(item => item.id === blockId);
-  if (!block) throw new Error('Este bloque ya no está en el plan de hoy. Vuelve a abrir Fitness.');
-  if (block.done === done) return state;
-  if (block.type === 'gym' && day.postponed) {
-    throw new Error('Deshaz el aplazamiento antes de marcar el gimnasio.');
-  }
-  const marks = state.history[date] ?? { done: [] };
-  const completed = done ? [...marks.done, blockId] : marks.done.filter(id => id !== blockId);
-  return { ...state, history: { ...state.history, [date]: { ...marks, done: completed } } };
+function datedRow(block, date, status) {
+  const { id, type, title, details, optional, originalDate, position } = block;
+  return {
+    id, original_date: originalDate, scheduled_date: date, position, status,
+    block: { type, title, details, optional }
+  };
 }
 
-export function withFitnessPostponement(state, date, postponed) {
-  const day = fitnessCalendar(state, date, date)[0];
-  if (!day?.canPostpone) throw new Error('No hay una sesión de gimnasio pendiente.');
-  if (day.postponed === postponed) return state;
-  const marks = state.history[date] ?? { done: [] };
-  return { ...state, history: { ...state.history, [date]: { ...marks, postponed } } };
+export function fitnessChange(state, { date, id, action, target, today }) {
+  if (date < today) throw new Error('Esta fecha pertenece al historial.');
+  const source = fitnessCalendar(state, date, date)[0].blocks.find(block => block.id === id);
+  if (!source || source.status !== 'scheduled') throw new Error('El bloque cambió. Vuelve a abrir Fitness.');
+  if (action === 'done') {
+    if (date !== today) throw new Error('Solo puedes marcar actividades de hoy.');
+    return { rows: [datedRow(source, date, 'scheduled')], completion: { id, date, done: target } };
+  }
+  if (source.done) throw new Error('Este bloque ya está completado.');
+  if (action === 'skip') return { rows: [datedRow(source, date, 'skipped')] };
+
+  const mode = fitnessType(source.type)?.mode;
+  if (mode === 'daily') throw new Error('La movilidad corresponde a este día.');
+  if (target === date || target < today || (mode === 'sequence' && target < date)) {
+    throw new Error('Selecciona una fecha válida para reprogramar.');
+  }
+  if (mode !== 'sequence') return { rows: [datedRow(source, target, 'scheduled')] };
+
+  // Adelantar sesiones en la cola saltaría el orden. Si escoges una fecha
+  // que cruza otras sesiones, llegan en su mismo orden, junto con el plan de ese día.
+  const gym = fitnessCalendar(state, today, target).flatMap(day => day.blocks)
+    .filter(block => block.type === 'gym' && block.status === 'scheduled');
+  const compare = block => block.originalDate.localeCompare(source.originalDate) || block.position - source.position;
+  if (gym.some(block => compare(block) > 0 && block.done && block.date <= target)) {
+    throw new Error('Ya completaste una sesión posterior. Elige otra fecha u omite esta sesión.');
+  }
+  const following = gym.filter(block => compare(block) > 0 && !block.done && block.date < target);
+  return { rows: [source, ...following].map(block => datedRow(block, target, 'scheduled')) };
 }

@@ -10,6 +10,21 @@ window.db = {profiles:[profile],ranking_profiles:[profile], foods:[], food_logs:
 window.writes = []; window.reads = [];
 export const supabase = {
  auth:{onAuthStateChange(){},getSession:async()=>({data:{session:{user:{id:'test-user',email:'test@example.com'}}}}),signOut:async()=>({}),signInWithOtp:async()=>({}),verifyOtp:async()=>({})},
+ async rpc(name, {expected_user,expected_revision,new_plan,dated_rows,completion}){
+  if(name!=='save_fitness_changes' || expected_user!=='test-user') throw Error('RPC inesperada');
+  const db=window.db;
+  const template=db.fitness_templates[0] ||= {user_id:expected_user,plan:[],revision:0};
+  if(template.revision!==expected_revision) return {data:false};
+  template.revision++;
+  if(new_plan) template.plan=new_plan;
+  for(const row of dated_rows){
+   const stored=db.fitness_schedule.find(r=>r.id===row.id);
+   if(stored) Object.assign(stored,row);
+   else db.fitness_schedule.push({...row,user_id:expected_user});
+  }
+  if(completion) db.fitness_schedule.find(r=>r.id===completion.id).fitness_completions=completion.done ? {id:completion.id} : null;
+  return {data:true};
+ },
  from(table){
   let filters=[], op='select', payload, single=false, order=[], from=0, to=Infinity;
   const q={select(){return q},eq(k,v){filters.push(r=>r[k]===v);return q},gte(k,v){filters.push(r=>r[k]>=v);return q},lte(k,v){filters.push(r=>r[k]<=v);return q},in(k,v){filters.push(r=>v.includes(r[k]));return q},or(){return q},order(k,o){order.push([k,o?.ascending!==false]);return q},limit(n){to=n-1;return q},range(a,b){from=a;to=b;return q},single(){single=true;return q},maybeSingle(){single=true;return q},insert(v){op='insert';payload=v;return q},update(v){op='update';payload=v;return q},upsert(v){op='upsert';payload=v;return q},delete(){op='delete';return q},then(resolve,reject){return Promise.resolve().then(()=>{
@@ -239,7 +254,7 @@ export const supabase = {
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('asclepio_sleep_test-user')).fields.includes('ruido')),true);
   assert.equal(await page.evaluate(()=>window.db.activity_logs[0].data.duracion_h),7.5);
   await page.locator('button[data-tab="ranking"]').click();
-  const ranking=await page.evaluate(async()=> (await import('/js/activity.js?v=32')).getRanking('2000-01-01'));
+  const ranking=await page.evaluate(async()=> (await import('/js/activity.js?v=33')).getRanking('2000-01-01'));
   assert.equal(ranking[0].points_total,1100);
   const pointReads=await page.evaluate(()=>window.reads.filter(t=>t==='daily_points').length);
   await page.locator('[data-rank-mode="total"]').click();
@@ -249,16 +264,16 @@ export const supabase = {
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=390),true,tab+' sin desbordamiento');
   }
   const metrics=await page.evaluate(async()=>{
-   const m=await import('/js/sleep.js?v=32');
+   const m=await import('/js/sleep.js?v=33');
    return [m.sleepMetrics({horaDormir:'23:30',horaDespertar:'07:00',despierto_min:30}),m.sleepMetrics({horaDormir:'07:00',horaDespertar:'07:00'}),m.sleepScore([],420)];
   });
   assert.equal(metrics[0].dur,420);assert.equal(metrics[1].dur,null);assert.equal(metrics[2],null);
-  const invalid=await page.evaluate(async()=> (await import('/js/health.js?v=32')).suggestGoals({sex:'hombre',height_cm:175,birth_year:2020,training_days:3},75));
+  const invalid=await page.evaluate(async()=> (await import('/js/health.js?v=33')).suggestGoals({sex:'hombre',height_cm:175,birth_year:2020,training_days:3},75));
   assert.equal(invalid,null);
   // Límites del cálculo y sueño cruzando medianoche, sin datos suficientes.
   const boundary=await page.evaluate(async()=>{
-   const {suggestGoals}=await import('/js/health.js?v=32');
-   const {sleepMetrics,sleepScore}=await import('/js/sleep.js?v=32');
+   const {suggestGoals}=await import('/js/health.js?v=33');
+   const {sleepMetrics,sleepScore}=await import('/js/sleep.js?v=33');
    const s=suggestGoals({sex:'hombre',height_cm:175.5,birth_year:2001,training_days:0,pace_kg_week:-0.75},74.5,2026);
    return {floor:s.goals.goal_kcal>=10*74.5+6.25*175.5-5*25+5,
     awake:sleepMetrics({horaDormir:'23:00',horaDespertar:'07:00',despierto_min:480}).dur,
@@ -305,8 +320,8 @@ export const supabase = {
    await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'sueno.png'),fullPage:true});
   }
   const nutrientChecks=await page.evaluate(async()=>{
-   const {microTotals,microStatus,microTargets}=await import('/js/micros.js?v=32');
-   const {usdaFoodToRow}=await import('/js/foods.js?v=32');
+   const {microTotals,microStatus,microTargets}=await import('/js/micros.js?v=33');
+   const {usdaFoodToRow}=await import('/js/foods.js?v=33');
    const a=microTotals([{iron_mg:0,micros:{zinc_mg:1}},{iron_mg:null,micros:{zinc_mg:''}}]);
    const target=microTargets('mujer',30,2000).find(t=>t.key==='iron_mg');
    const converted=usdaFoodToRow({fdcId:1,description:'Test',foodNutrients:[
@@ -354,7 +369,7 @@ export const supabase = {
   await page.waitForFunction(()=>document.querySelector('#microArea').textContent.includes('1 de 7 modelos superan la referencia'));
   assert.equal(await page.evaluate(()=>window.writes.length),beforeEstimate,'Entrenar no escribe datos');
   await page.evaluate(async()=>{
-   const {BASICS}=await import('/js/basics.js?v=32');
+   const {BASICS}=await import('/js/basics.js?v=33');
    const f={...BASICS.find(f=>f.name==='Avena en hojuelas'),id:'synthetic-food',usda_fdc_id:'synthetic-food',name:'Prueba ML'};
    f.micros={...f.micros};delete f.micros.zinc_mg;
    window.db.foods.push(f);
@@ -380,8 +395,8 @@ export const supabase = {
   await page.locator('[data-complete-date]').first().check();
   const learningWrites=await page.evaluate(()=>window.writes.length);
   await page.evaluate(async()=>{
-   const {foodSignature}=await import('/js/intelligence.js?v=32');
-   const {suggestGoals}=await import('/js/health.js?v=32');
+   const {foodSignature}=await import('/js/intelligence.js?v=33');
+   const {suggestGoals}=await import('/js/health.js?v=33');
    const day=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
    const body=window.db.body_profiles[0],prior=suggestGoals(body,80).tdee,actual=prior+400;
    const foods=[],weights=[],completed={};
@@ -486,27 +501,43 @@ export const supabase = {
   await fitness.getByRole('button',{name:'Guardar semana'}).tap();
   const gym = fitness.getByRole('checkbox',{name:'Gimnasio · Upper "A"'});
   const home = fitness.getByRole('checkbox',{name:'En casa · Agarre'});
+  const fitnessTitle = await fitness.getByRole('heading',{name:'Fitness',exact:true}).boundingBox();
+  const appHeader = await page.locator('#appShell > header').boundingBox();
+  assert.ok(fitnessTitle.y >= appHeader.y + appHeader.height,'El encabezado de Fitness queda debajo del encabezado de la app');
+  assert.equal(await fitness.locator('[data-fitness-day]').count(),7);
+  assert.equal(await fitness.getByText('Hand gripper',{exact:true}).isVisible(),false);
+  await fitness.getByRole('button',{name:'En casa · Agarre',exact:true}).tap();
+  assert.equal(await fitness.getByText('Hand gripper',{exact:true}).isVisible(),true);
+  assert.equal(await fitness.getByText('3 × 6–8',{exact:true}).isVisible(),true);
   await home.check();
-  await page.waitForFunction(()=>Object.values(window.db.fitness_plans[0].history).some(day=>day.done.length===1));
+  await page.waitForFunction(()=>window.db.fitness_schedule.some(row=>row.fitness_completions));
   assert.equal(await gym.isChecked(),false);
-  await fitness.getByRole('button',{name:/Aplazar lo pendiente/}).tap();
-  await fitness.getByRole('button',{name:'Deshacer aplazamiento'}).waitFor();
-  assert.equal(await gym.isEnabled(),false);
+  assert.equal(await fitness.getByRole('progressbar').getAttribute('value'),'1');
+  await fitness.getByRole('button',{name:/Opciones de Gimnasio/}).tap();
+  await fitness.getByRole('button',{name:'Reprogramar',exact:true}).tap();
+  const tomorrow = await fitness.locator('input[type=date]').inputValue();
+  await fitness.getByRole('button',{name:'Confirmar',exact:true}).tap();
+  await fitness.getByText(/Reprogramado ·/).waitFor();
   assert.equal(await home.isChecked(),true);
-  if(process.env.SCREENSHOT_DIR) await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'fitness.png')});
+  assert.equal(await fitness.locator('[data-fitness-day]').count(),7);
+  assert.ok((await fitness.getByRole('heading',{name:'Fitness',exact:true}).boundingBox()).y >= 0);
+  if(process.env.SCREENSHOT_DIR) await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'fitness-calendario.png')});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=390),true,'Fitness sin desbordamiento');
+  const tomorrowButton=fitness.locator('[data-fitness-day="'+tomorrow+'"]');
+  if(!await tomorrowButton.count()) await fitness.getByRole('button',{name:'Semana siguiente'}).tap();
+  await tomorrowButton.tap();
+  assert.equal(await gym.isDisabled(),true,'Mañana se consulta sin marcar cumplimiento');
+  await fitness.getByRole('button',{name:/Opciones de Gimnasio/}).tap();
+  await fitness.getByRole('button',{name:'Omitir',exact:true}).tap();
+  await fitness.getByText('Omitido',{exact:true}).waitFor();
   await page.locator('button[data-tab="datos"]').click();
   await page.getByText('Compartir un reporte',{exact:true}).click();
   const fitnessDownload=page.waitForEvent('download');
   await page.locator('#reportDownloadBtn').click();
   const fitnessReport=fs.readFileSync(await (await fitnessDownload).path(),'utf8');
-  assert.match(fitnessReport,/Fitness: 1\/2 bloques previstos completados/);
+  assert.match(fitnessReport,/Fitness: 1\/1 bloques previstos completados/);
   assert.match(fitnessReport,/En casa · Agarre · completado/);
-  assert.match(fitnessReport,/Gimnasio · Upper "A" · aplazado/);
-  await page.locator('button[data-tab="fitness"]').click();
-  await fitness.getByRole('button',{name:'Deshacer aplazamiento'}).tap();
-  await gym.check();
-  await page.waitForFunction(()=>Object.values(window.db.fitness_plans[0].history).some(day=>day.done.length===2));
+  assert.match(fitnessReport,/Gimnasio · Upper "A" · reprogramado al/);
   assert.deepEqual(errors,[]);
   console.log('OK: diario, formularios, ranking paginado, Fitness y reportes a 390x844 sin errores de consola.');
  } finally {await browser.close();}

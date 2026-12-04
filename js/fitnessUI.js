@@ -1,92 +1,214 @@
+import { getFitness, saveFitnessPlan, updateFitnessBlock } from './fitness.js?v=33';
 import {
-  FITNESS_DAYS, FITNESS_TYPES, fitnessCalendar, fitnessWeek, getFitness,
-  newFitnessBlock, saveFitnessPlan, setFitnessDone, setFitnessPostponed
-} from './fitness.js?v=32';
+  FITNESS_DAYS, FITNESS_TYPES, addFitnessDays, editableDetails, exerciseRows, fitnessCalendar,
+  fitnessGroup, fitnessType, fitnessWeek, fitnessWeekday, newFitnessBlock
+} from './fitnessSchedule.js?v=33';
 
-const typeNames = new Map(FITNESS_TYPES.map(({ key, label }) => [key, label]));
+const groups = [['training', 'Entrenamiento'], ['extras', 'Complementarios'], ['recovery', 'Recuperación']];
+const icons = {
+  training: '<path d="M6 6v12m12-12v12M3 9v6m18-6v6M6 12h12"/>',
+  extras: '<path d="M4 12h4l3-7 3 14 2-7h4"/>',
+  recovery: '<path d="M19 5C9 5 5 9 5 15c0 3 2 4 4 4 6 0 10-5 10-14ZM5 19l9-9"/>',
+  edit: '<path d="m14 7 3 3M5 19l4-1 10-10a2 2 0 0 0-3-3L6 15l-1 4Z"/>',
+  left: '<path d="m14 6-6 6 6 6"/>',
+  right: '<path d="m10 6 6 6-6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'
+};
+const icon = key => '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + icons[key] + '</svg>';
+const longDate = date => new Date(date + 'T12:00:00').toLocaleDateString('es-VE', { weekday:'long', day:'numeric', month:'long' });
+const shortDate = date => new Date(date + 'T12:00:00').toLocaleDateString('es-VE', { day:'numeric', month:'short' });
+const statusText = {
+  skipped: 'Omitido', deferred: 'Aplazado',
+  rescheduled: 'Reprogramado'
+};
 
 export function createFitnessView({ area, userId, today, escapeHtml, notify }){
   const esc = escapeHtml;
   const attr = value => esc(value).replaceAll('"', '&quot;');
+  const expanded = new Set();
   let request = 0;
 
-  async function render(){
+  async function render(selected = today(), { focusDay = false, restoreScroll = 0, quiet = false } = {}){
     const owner = userId();
     if(!owner) return;
     const id = ++request;
-    const date = today();
-    area.innerHTML = '<p class="fitness-empty" role="status"><span class="spinner"></span> Cargando Fitness…</p>';
+    const monday = addFitnessDays(selected, -fitnessWeekday(selected));
+    const sunday = addFitnessDays(monday, 6);
+    if(!quiet) area.innerHTML = '<p class="fitness-empty" role="status"><span class="spinner"></span> Cargando Fitness…</p>';
     try{
-      const state = await getFitness(owner);
-      if(id === request && userId() === owner) showDay(state, owner, date);
+      const state = await getFitness(owner, monday, sunday);
+      if(id === request && userId() === owner){
+        showDay(state, owner, selected, monday, sunday, focusDay);
+        window.scrollTo({ top: restoreScroll });
+      }
     }catch(err){
       if(id !== request || userId() !== owner) return;
       const missing = ['42P01', 'PGRST205'].includes(err.code);
       area.innerHTML = `<h1 class="fitness-title">Fitness</h1>
-        <p class="fitness-empty" role="alert">${missing ? 'Fitness estará disponible después de activar la actualización en Supabase.' : 'No se pudo cargar tu planificación.'}</p>
+        <p class="fitness-empty" role="alert">${missing ? 'Fitness requiere la actualización de Supabase.' : 'No se pudo cargar tu planificación.'}</p>
         <button class="btn-ghost" type="button" data-fitness-retry>Volver a cargar</button>`;
-      area.querySelector('[data-fitness-retry]').onclick = render;
+      area.querySelector('[data-fitness-retry]').onclick = () => render(selected);
     }
   }
 
-  function showDay(state, owner, date, focusKey){
-    if(userId() !== owner) return;
-    const day = fitnessCalendar(state, date, date)[0];
-    const actualDay = new Date(`${date}T12:00:00`).toLocaleDateString('es-VE', { weekday:'long', day:'numeric', month:'long' });
-    const blocks = day?.blocks ?? [];
-    const hasPlan = fitnessWeek(state, date).some(blocks => blocks.length);
-    area.innerHTML = `<div class="fitness-header">
-      <div><h1 class="fitness-title">Fitness</h1><p class="fitness-date">${esc(actualDay)}</p></div>
-      <button class="btn-ghost fitness-edit" type="button" data-fitness-edit>Editar semana</button>
-    </div>
-    ${day?.postponed ? '<p class="fitness-note" role="status">Plan aplazado hasta mañana. Si completas otro bloque hoy, márcalo aquí.</p>' : ''}
-    ${!day?.postponed && day?.scheduledFor && day.scheduledFor !== date ? `<p class="fitness-note">Plan del ${esc(FITNESS_DAYS[day.planDay].toLowerCase())} reprogramado para hoy.</p>` : ''}
-    ${blocks.length && blocks.every(block => block.optional) ? '<p class="fitness-note">Día de descanso</p>' : ''}
-    <div class="fitness-blocks">${blocks.length ? blocks.map(block => {
-      const label = typeNames.get(block.type);
-      const heading = block.title ? `${label} · ${block.title}` : label;
-      return `<article class="fitness-block">
-        <label class="fitness-block-top">
-          <span><strong>${esc(heading)}</strong>${block.optional ? '<small>Opcional</small>' : ''}</span>
-          <input class="fitness-check" type="checkbox" data-fitness-check="${attr(block.id)}" ${block.done ? 'checked' : ''} ${day.postponed && block.type === 'gym' && !block.done ? 'disabled' : ''}>
-        </label>
-        ${block.type !== 'gym' && block.details ? `<p class="fitness-details">${esc(block.details)}</p>` : ''}
-      </article>`;
-    }).join('') : `<p class="fitness-empty">${hasPlan ? 'Día de descanso' : 'Todavía no tienes una planificación. Edita la semana para añadir tus actividades.'}</p>`}</div>
-    ${day?.canPostpone ? `<button class="btn-ghost fitness-delay" type="button" data-fitness-delay>${day.postponed ? 'Deshacer aplazamiento' : 'No fui al gimnasio · Aplazar lo pendiente'}</button>` : ''}`;
+  function showDay(state, owner, selected, monday, sunday, focusDay = false){
+    const now = today();
+    const currentRequest = request;
+    const days = fitnessCalendar(state, monday, sunday);
+    const blocks = days.find(day => day.date === selected).blocks;
+    const planned = blocks.filter(block => block.status === 'scheduled' && !block.optional);
+    const completed = planned.filter(block => block.done).length;
+    const hasPlan = state.plan.length > 0;
 
-    async function act(write, key, fallback){
-      if(date !== today()){ render(); return; }
+    function blockHtml(block, group, index){
+      const type = fitnessType(block.type);
+      const name = [type?.label || 'Actividad', block.title].filter(Boolean).join(' · ');
+      const id = attr(block.id);
+      const rows = exerciseRows(block);
+      const open = expanded.has(block.id);
+      const status = statusText[block.status];
+      const checkable = selected === now && !status;
+      const actionable = selected >= now && !block.done && !status;
+      const infoId = 'fitness-exercises-' + group + '-' + index;
+      const label = `<span class="fitness-kind">${icon(group)}</span><span class="fitness-item-name">${esc(name)}${block.optional ? '<small>Opcional</small>' : ''}</span>`;
+      return `<article class="fitness-block${status ? ' is-inactive' : ''}" data-fitness-block="${id}">
+        <div class="fitness-block-top">
+          ${rows.length ? `<button class="fitness-expand" type="button" data-fitness-expand aria-expanded="${open}" aria-controls="${infoId}">${label}${icon('down')}</button>`
+            : `<div class="fitness-item">${label}</div>`}
+          ${status ? `<span class="fitness-status">${status}${block.status === 'rescheduled' ? ' · ' + esc(shortDate(block.scheduledDate)) : ''}</span>`
+            : `<label class="fitness-check${checkable ? '' : ' is-readonly'}">
+                <input type="checkbox" data-fitness-check aria-label="${attr(name)}" ${block.done ? 'checked' : ''} ${checkable ? '' : 'disabled'}>
+                <span>${icon('check')}</span>
+              </label>`}
+          ${actionable ? `<button class="fitness-icon" type="button" data-fitness-menu aria-expanded="false" aria-label="Opciones de ${attr(name)}">${icon('more')}</button>` : ''}
+        </div>
+        ${rows.length ? `<ul id="${infoId}" class="fitness-exercises" ${open ? '' : 'hidden'}>${rows.map(row =>
+          `<li${row.dose ? '' : ' class="fitness-instruction"'}><span>${esc(row.name)}</span>${row.dose ? `<span>${esc(row.dose)}</span>` : ''}</li>`
+        ).join('')}</ul>` : ''}
+        ${actionable ? `<div class="fitness-actions" hidden>
+          ${type?.mode === 'daily' ? '' : '<button class="btn-link" type="button" data-fitness-move>Reprogramar</button>'}
+          <button class="btn-link" type="button" data-fitness-skip>Omitir</button>
+          ${type?.mode === 'daily' ? '' : `<form class="fitness-move" hidden>
+            <label>Trasladar al <input type="date" required min="${type?.mode === 'sequence' ? addFitnessDays(selected, 1) : now}" value="${addFitnessDays(selected, 1)}"></label>
+            <button class="btn-primary" type="submit">Confirmar</button>
+          </form>`}
+        </div>` : ''}
+      </article>`;
+    }
+
+    area.innerHTML = `<div class="fitness-header">
+      <h1 class="fitness-title">Fitness</h1>
+      <button class="fitness-edit" type="button" data-fitness-edit>${icon('edit')} Editar semana</button>
+    </div>
+    <section class="fitness-calendar" aria-label="Calendario semanal">
+      <div class="fitness-week-heading">
+        <button class="fitness-icon" type="button" data-fitness-week="-7" aria-label="Semana anterior">${icon('left')}</button>
+        <span>${esc(shortDate(monday))} – ${esc(shortDate(sunday))}</span>
+        <button class="fitness-icon" type="button" data-fitness-week="7" aria-label="Semana siguiente">${icon('right')}</button>
+      </div>
+      <div class="fitness-week">${days.map((day, index) => `<button type="button" data-fitness-day="${day.date}" aria-label="${esc(longDate(day.date))}" aria-pressed="${day.date === selected}" ${day.date === now ? 'aria-current="date"' : ''}>
+        <span>${FITNESS_DAYS[index].slice(0, 2)}</span><strong>${Number(day.date.slice(-2))}</strong>
+        <i class="${day.blocks.some(block => block.status === 'scheduled') ? 'has-fitness' : ''}" aria-hidden="true"></i>
+      </button>`).join('')}</div>
+    </section>
+    <div class="fitness-day-heading">
+      <h2 class="fitness-date">${esc(longDate(selected))}</h2>
+      ${selected === now ? '' : '<button class="btn-link" type="button" data-fitness-today>Hoy</button>'}
+    </div>
+    ${planned.length ? `<div class="fitness-progress"><progress aria-label="Progreso del día" value="${completed}" max="${planned.length}"></progress><span>${completed}/${planned.length}</span></div>` : ''}
+    ${blocks.length ? groups.map(([key, label]) => {
+      const items = blocks.filter(block => fitnessGroup(block) === key);
+      return items.length ? `<section class="fitness-group" aria-label="${label}"><h3>${label}</h3>
+        <div class="fitness-blocks">${items.map((block, index) => blockHtml(block, key, index)).join('')}</div></section>` : '';
+    }).join('') : `<p class="fitness-empty">${hasPlan ? 'Sin actividades programadas.' : 'Edita la semana para añadir tus actividades.'}</p>`}`;
+
+    function closeMenu(menu, button){
+      menu.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+    }
+
+    async function act(block, action, target, restoreScroll = window.scrollY){
       const controls = [...area.querySelectorAll('button:enabled, input:enabled')];
-      controls.forEach(control => control.disabled = true);
+      controls.forEach(control => { control.disabled = true; });
       try{
-        const updated = await write();
-        showDay(updated, owner, date, key);
+        await updateFitnessBlock(owner, { date: selected, id: block.id, action, target, today: today() });
+        if(userId() === owner && request === currentRequest){
+          await render(selected, { restoreScroll, quiet:true });
+          if(action === 'done') findCheck(block.id)?.focus({ preventScroll:true });
+          if(action !== 'done') notify(action === 'skip' ? 'Bloque omitido' : 'Bloque reprogramado');
+        }
       }catch(err){
-        if(userId() !== owner) return;
-        fallback?.();
-        controls.forEach(control => control.disabled = false);
-        notify(err.message || 'No se pudo guardar el cambio');
+        controls.forEach(control => { control.disabled = false; });
+        if(action === 'done'){
+          const check = findCheck(block.id);
+          if(check) check.checked = block.done;
+        }
+        if(userId() === owner && request === currentRequest) notify(err.message || 'No se pudo guardar el cambio');
       }
     }
 
-    const checks = [...area.querySelectorAll('[data-fitness-check]')];
-    const delay = area.querySelector('[data-fitness-delay]');
-    checks.forEach(check => {
-      const key = check.dataset.fitnessCheck;
-      check.onchange = () => {
-        const done = check.checked;
-        act(() => setFitnessDone(owner, date, key, done), key, () => { check.checked = !done; });
+    function findCheck(id){
+      return [...area.querySelectorAll('[data-fitness-check]')]
+        .find(control => control.closest('article').dataset.fitnessBlock === id);
+    }
+
+    const dayButtons = [...area.querySelectorAll('[data-fitness-day]')];
+    dayButtons.forEach(button => {
+      button.onclick = () => showDay(state, owner, button.dataset.fitnessDay, monday, sunday, true);
+    });
+    if(focusDay) dayButtons.find(button => button.dataset.fitnessDay === selected)?.focus({ preventScroll:true });
+    area.querySelectorAll('[data-fitness-week]').forEach(button => {
+      button.onclick = () => render(addFitnessDays(selected, Number(button.dataset.fitnessWeek)), { focusDay:true });
+    });
+    const goToday = area.querySelector('[data-fitness-today]');
+    if(goToday) goToday.onclick = () => render(today(), { focusDay:true });
+    area.querySelector('[data-fitness-edit]').onclick = () => showEditor(state, owner, now, selected);
+
+    area.querySelectorAll('[data-fitness-block]').forEach(article => {
+      const block = blocks.find(item => item.id === article.dataset.fitnessBlock);
+      const check = article.querySelector('[data-fitness-check]');
+      if(check && !check.disabled) check.onchange = () => act(block, 'done', check.checked);
+      const expand = article.querySelector('[data-fitness-expand]');
+      if(expand) expand.onclick = () => {
+        const list = article.querySelector('.fitness-exercises');
+        list.hidden = !list.hidden;
+        if(list.hidden) expanded.delete(block.id);
+        else expanded.add(block.id);
+        expand.setAttribute('aria-expanded', String(!list.hidden));
+      };
+      const button = article.querySelector('[data-fitness-menu]');
+      if(!button) return;
+      const menu = article.querySelector('.fitness-actions');
+      let menuScroll = 0;
+      button.onclick = () => {
+        if(!menu.hidden){ closeMenu(menu, button); return; }
+        area.querySelectorAll('.fitness-actions:not([hidden])').forEach(other =>
+          closeMenu(other, other.closest('article').querySelector('[data-fitness-menu]')));
+        menuScroll = window.scrollY;
+        menu.hidden = false;
+        button.setAttribute('aria-expanded', 'true');
+      };
+      article.onkeydown = event => {
+        if(event.key === 'Escape' && !menu.hidden){
+          closeMenu(menu, button);
+          button.focus();
+        }
+      };
+      menu.querySelector('[data-fitness-skip]').onclick = () => act(block, 'skip', undefined, menuScroll);
+      const move = menu.querySelector('[data-fitness-move]');
+      if(!move) return;
+      const form = menu.querySelector('form');
+      move.onclick = () => { form.hidden = !form.hidden; if(!form.hidden) form.querySelector('input').focus(); };
+      form.onsubmit = event => {
+        event.preventDefault();
+        act(block, 'reschedule', form.querySelector('input').value, menuScroll);
       };
     });
-    const edit = area.querySelector('[data-fitness-edit]');
-    edit.onclick = () => showEditor(state, owner, date);
-    if(delay) delay.onclick = () => act(() => setFitnessPostponed(owner, date, !day.postponed), 'delay');
-    if(focusKey) (focusKey === 'delay' ? delay || edit : checks.find(check => check.dataset.fitnessCheck === focusKey))?.focus();
   }
-
-  function showEditor(state, owner, date){
-    const plan = fitnessWeek(state, date).map(blocks => blocks.map(block => ({ ...block })));
+  function showEditor(state, owner, date, selected){
+    const plan = fitnessWeek(state, date).map(blocks => blocks.map(block => ({ ...block, details: editableDetails(block) })));
     let weekday = (new Date(`${date}T12:00:00`).getDay() + 6) % 7;
     area.innerHTML = `<button class="btn-link back-link" type="button" data-fitness-back>‹ Fitness</button>
       <h1 class="fitness-title">Planificación semanal</h1>
@@ -108,7 +230,7 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
         <legend>Bloque ${i + 1}</legend>
         <div class="field"><label for="fitnessType${i}">Actividad</label><select id="fitnessType${i}" data-fitness-field="type">${FITNESS_TYPES.map(({key,label}) => `<option value="${esc(key)}" ${block.type === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></div>
         <div class="field"><label for="fitnessTitle${i}">Nombre de la sesión</label><input id="fitnessTitle${i}" type="text" data-fitness-field="title" value="${attr(block.title)}" maxlength="80"></div>
-        <div class="field" ${block.type === 'gym' ? 'hidden' : ''}><label for="fitnessDetails${i}">Ejercicios e instrucciones</label><textarea id="fitnessDetails${i}" data-fitness-field="details" rows="4" maxlength="4000">${esc(block.details)}</textarea></div>
+        <div class="field" ${['gym', 'cardio'].includes(block.type) ? 'hidden' : ''}><label for="fitnessDetails${i}">Ejercicios e instrucciones</label><textarea id="fitnessDetails${i}" data-fitness-field="details" placeholder="Ejercicio · series, repeticiones o tiempo" rows="4" maxlength="4000">${esc(block.details)}</textarea></div>
         <label class="fitness-optional"><input type="checkbox" data-fitness-field="optional" ${block.optional ? 'checked' : ''}> Opcional</label>
         <button class="btn-link" type="button" data-fitness-remove>Quitar bloque</button>
       </fieldset>`).join('') || '<p class="fitness-empty">Día de descanso</p>';
@@ -119,7 +241,7 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
           const field = target.dataset.fitnessField;
           if(!field) return;
           block[field] = field === 'optional' ? target.checked : target.value;
-          if(field === 'type') fieldset.querySelector('textarea').parentElement.hidden = target.value === 'gym';
+          if(field === 'type') fieldset.querySelector('textarea').parentElement.hidden = ['gym', 'cardio'].includes(target.value);
         };
         fieldset.querySelector('[data-fitness-remove]').onclick = () => {
           plan[weekday].splice(i, 1);
@@ -130,11 +252,11 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
 
     picker.onchange = () => { weekday = Number(picker.value); renderDraft(); };
     form.querySelector('[data-fitness-add]').onclick = () => {
-      plan[weekday].push(newFitnessBlock('gym', '', ''));
+      plan[weekday].push(newFitnessBlock('gym'));
       renderDraft();
       fields.querySelector('fieldset:last-child select').focus();
     };
-    area.querySelector('[data-fitness-back]').onclick = () => showDay(state, owner, date);
+    area.querySelector('[data-fitness-back]').onclick = () => render(selected);
     form.onsubmit = async event => {
       event.preventDefault();
       const unnamedGym = plan.findIndex(blocks => blocks.some(block => block.type === 'gym' && !block.title.trim()));
@@ -153,7 +275,7 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
       try{
         const currentDate = today();
         const saved = await saveFitnessPlan(owner, currentDate, plan, state.plan);
-        if(userId() === owner){ showDay(saved, owner, currentDate); notify('Semana guardada'); }
+        if(userId() === owner){ await render(selected); notify(saved.effective > currentDate ? 'La plantilla se actualiza mañana' : 'Semana guardada'); }
       }catch(err){
         controls.forEach(control => control.disabled = false);
         message.textContent = err.message || 'No se pudo guardar la semana.';
@@ -165,6 +287,7 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
 
   function clear(){
     request++;
+    expanded.clear();
     area.replaceChildren();
   }
 

@@ -1,6 +1,6 @@
-import { NUTRIENT_FIELDS, MICRO_FIELDS, foodLogLabel } from './foods.js?v=32';
-import { bowelText } from './gut.js?v=32';
-import { FITNESS_TYPES } from './fitnessSchedule.js?v=32';
+import { NUTRIENT_FIELDS, MICRO_FIELDS, foodLogLabel } from './foods.js?v=33';
+import { bowelText } from './gut.js?v=33';
+import { FITNESS_TYPES } from './fitnessSchedule.js?v=33';
 
 const fitnessLabels = new Map(FITNESS_TYPES.map(({key, label}) => [key, label]));
 
@@ -67,13 +67,13 @@ export function buildReportText({ displayName, fromDate, toDate, entries, goalsF
 
     const fitnessDay = fitnessByDate.get(date);
     if(fitnessDay){
-      const required = fitnessDay.blocks.filter(block => !block.optional);
+      const required = fitnessDay.blocks.filter(block => !block.optional && ['scheduled', 'deferred'].includes(block.status));
       const completed = required.filter(block => block.done).length;
-      lines.push(required.length ? `- Fitness: ${completed}/${required.length} bloques previstos completados` : '- Fitness: solo bloques opcionales');
+      lines.push(required.length ? `- Fitness: ${completed}/${required.length} bloques previstos completados` : '- Fitness');
       for(const block of fitnessDay.blocks){
         const label = fitnessLabels.get(block.type);
         const name = block.title ? `${label} · ${block.title}` : label;
-        const status = block.done ? 'completado' : fitnessDay.postponed ? 'aplazado' : 'pendiente';
+        const status = block.done ? 'completado' : ({ skipped:'omitido', deferred:'aplazado', rescheduled:`reprogramado al ${block.scheduledDate}` })[block.status] || 'pendiente';
         lines.push(`  - ${name}${block.optional ? ' (opcional)' : ''} · ${status}`);
       }
     }

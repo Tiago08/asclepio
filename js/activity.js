@@ -1,4 +1,4 @@
-import { supabase } from './supabaseClient.js?v=32';
+import { supabase } from './supabaseClient.js?v=33';
 
 export async function logActivity({ userId, type, date, time, data }) {
   const { data: row, error } = await supabase

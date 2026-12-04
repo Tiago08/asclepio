@@ -1,7 +1,7 @@
 // Diario y modelos digestivos locales. No estiman bacterias ni diagnostican enfermedades.
-import { BASICS } from './basics.js?v=32';
-import { foodSignature } from './intelligence.js?v=32';
-import { sleepMetrics } from './sleep.js?v=32';
+import { BASICS } from './basics.js?v=33';
+import { foodSignature } from './intelligence.js?v=33';
+import { sleepMetrics } from './sleep.js?v=33';
 export const GUT_SOURCES = {
   wgo:{label:'WGO · cepas, dosis e indicaciones',url:'https://www.worldgastroenterology.org/UserFiles/file/guidelines/probiotics-and-prebiotics-english-2023.pdf'},
   aga:{label:'AGA · probióticos por indicación',url:'https://gastro.org/clinical-guidance/role-of-probiotics-in-the-management-of-gastrointestinal-disorders/'},

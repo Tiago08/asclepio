@@ -1,4 +1,4 @@
-import { supabase } from './supabaseClient.js?v=32';
+import { supabase } from './supabaseClient.js?v=33';
 
 /**
  * Pide un magic link al correo dado. Supabase crea la cuenta
