@@ -1,7 +1,7 @@
-import { supabase } from './supabaseClient.js?v=33';
-import { addFitnessDays, fitnessChange, withFitnessPlan } from './fitnessSchedule.js?v=33';
+import { supabase } from './supabaseClient.js?v=34';
+import { addFitnessDays, fitnessChange, withFitnessPlan } from './fitnessSchedule.js?v=34';
 
-export { FITNESS_TYPES, FITNESS_DAYS, fitnessWeek, fitnessCalendar, newFitnessBlock } from './fitnessSchedule.js?v=33';
+export { FITNESS_TYPES, FITNESS_DAYS, fitnessWeek, fitnessCalendar, newFitnessBlock } from './fitnessSchedule.js?v=34';
 
 export async function getFitness(userId, from, to) {
   const template = await supabase.from('fitness_templates').select('plan,revision,native_from')

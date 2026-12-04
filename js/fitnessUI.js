@@ -1,8 +1,8 @@
-import { getFitness, saveFitnessPlan, updateFitnessBlock } from './fitness.js?v=33';
+import { getFitness, saveFitnessPlan, updateFitnessBlock } from './fitness.js?v=34';
 import {
   FITNESS_DAYS, FITNESS_TYPES, addFitnessDays, editableDetails, exerciseRows, fitnessCalendar,
   fitnessGroup, fitnessType, fitnessWeek, fitnessWeekday, newFitnessBlock
-} from './fitnessSchedule.js?v=33';
+} from './fitnessSchedule.js?v=34';
 
 const groups = [['training', 'Entrenamiento'], ['extras', 'Complementarios'], ['recovery', 'Recuperación']];
 const icons = {
@@ -65,6 +65,9 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
     function blockHtml(block, group, index){
       const type = fitnessType(block.type);
       const name = [type?.label || 'Actividad', block.title].filter(Boolean).join(' · ');
+      const gym = block.type === 'gym' && block.title;
+      const title = gym ? block.title : name;
+      const subtitle = [gym ? type.label : '', block.optional ? 'Opcional' : ''].filter(Boolean).join(' · ');
       const id = attr(block.id);
       const rows = exerciseRows(block);
       const open = expanded.has(block.id);
@@ -72,7 +75,7 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
       const checkable = selected === now && !status;
       const actionable = selected >= now && !block.done && !status;
       const infoId = 'fitness-exercises-' + group + '-' + index;
-      const label = `<span class="fitness-kind">${icon(group)}</span><span class="fitness-item-name">${esc(name)}${block.optional ? '<small>Opcional</small>' : ''}</span>`;
+      const label = `<span class="fitness-kind">${icon(group)}</span><span class="fitness-item-name"><strong>${esc(title)}</strong>${subtitle ? `<small>${esc(subtitle)}</small>` : ''}</span>`;
       return `<article class="fitness-block${status ? ' is-inactive' : ''}" data-fitness-block="${id}">
         <div class="fitness-block-top">
           ${rows.length ? `<button class="fitness-expand" type="button" data-fitness-expand aria-expanded="${open}" aria-controls="${infoId}">${label}${icon('down')}</button>`
@@ -230,7 +233,7 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
         <legend>Bloque ${i + 1}</legend>
         <div class="field"><label for="fitnessType${i}">Actividad</label><select id="fitnessType${i}" data-fitness-field="type">${FITNESS_TYPES.map(({key,label}) => `<option value="${esc(key)}" ${block.type === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></div>
         <div class="field"><label for="fitnessTitle${i}">Nombre de la sesión</label><input id="fitnessTitle${i}" type="text" data-fitness-field="title" value="${attr(block.title)}" maxlength="80"></div>
-        <div class="field" ${['gym', 'cardio'].includes(block.type) ? 'hidden' : ''}><label for="fitnessDetails${i}">Ejercicios e instrucciones</label><textarea id="fitnessDetails${i}" data-fitness-field="details" placeholder="Ejercicio · series, repeticiones o tiempo" rows="4" maxlength="4000">${esc(block.details)}</textarea></div>
+        <div class="field" ${block.type === 'gym' ? 'hidden' : ''}><label for="fitnessDetails${i}">Ejercicios e instrucciones</label><textarea id="fitnessDetails${i}" data-fitness-field="details" placeholder="Ejercicio · series, repeticiones o tiempo" rows="4" maxlength="4000">${esc(block.details)}</textarea></div>
         <label class="fitness-optional"><input type="checkbox" data-fitness-field="optional" ${block.optional ? 'checked' : ''}> Opcional</label>
         <button class="btn-link" type="button" data-fitness-remove>Quitar bloque</button>
       </fieldset>`).join('') || '<p class="fitness-empty">Día de descanso</p>';
@@ -241,7 +244,7 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
           const field = target.dataset.fitnessField;
           if(!field) return;
           block[field] = field === 'optional' ? target.checked : target.value;
-          if(field === 'type') fieldset.querySelector('textarea').parentElement.hidden = ['gym', 'cardio'].includes(target.value);
+          if(field === 'type') fieldset.querySelector('textarea').parentElement.hidden = target.value === 'gym';
         };
         fieldset.querySelector('[data-fitness-remove]').onclick = () => {
           plan[weekday].splice(i, 1);

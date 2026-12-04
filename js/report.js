@@ -1,6 +1,6 @@
-import { NUTRIENT_FIELDS, MICRO_FIELDS, foodLogLabel } from './foods.js?v=33';
-import { bowelText } from './gut.js?v=33';
-import { FITNESS_TYPES } from './fitnessSchedule.js?v=33';
+import { NUTRIENT_FIELDS, MICRO_FIELDS, foodLogLabel } from './foods.js?v=34';
+import { bowelText } from './gut.js?v=34';
+import { FITNESS_TYPES } from './fitnessSchedule.js?v=34';
 
 const fitnessLabels = new Map(FITNESS_TYPES.map(({key, label}) => [key, label]));
 

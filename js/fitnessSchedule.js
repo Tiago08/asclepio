@@ -2,7 +2,6 @@ export const FITNESS_DAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes
 
 export const FITNESS_TYPES = [
   { key: 'gym', label: 'Gimnasio', group: 'training', mode: 'sequence' },
-  { key: 'cardio', label: 'Cardio', group: 'training', mode: 'flexible' },
   { key: 'casa', label: 'En casa', group: 'extras', mode: 'flexible' },
   { key: 'core', label: 'Core', group: 'extras', mode: 'flexible' },
   { key: 'boxeo', label: 'Boxeo', group: 'extras', mode: 'flexible' },
@@ -17,6 +16,7 @@ export const fitnessGroup = block => block.type === 'casa' && /^recuperaci[oó]n
   ? 'recovery' : fitnessType(block.type)?.group || 'extras';
 const nameOnly = type => type === 'gym' || type === 'cardio';
 const inactive = block => block.suspended === true || ['suspended', 'suspendida', 'suspendido'].includes(block.status);
+const inTemplate = block => block.type !== 'cardio' && !inactive(block);
 
 export function addFitnessDays(date, count) {
   const day = new Date(date + 'T12:00:00Z');
@@ -32,11 +32,12 @@ export function exerciseRows(block) {
   if (nameOnly(block.type)) return [];
   return String(block.details || '').split('\n')
     .map(line => line.trim())
-    .filter(line => line && !/^[-•\s]*(?:\*\*)?pallof\b/i.test(line))
+    .filter(Boolean)
     .map(line => {
       const [name, ...dose] = line.split(/\s+·\s+/);
       return { name, dose: dose.join(' · ') };
-    });
+    })
+    .filter(({ name }) => !/\b(?:cardio(?:vascular)?|pallof)\b/i.test(name));
 }
 
 export function editableDetails(block) {
@@ -53,7 +54,7 @@ function templateFor(state, date) {
 
 export function fitnessWeek(state, date) {
   return (templateFor(state, addFitnessDays(date, 1))?.days ?? FITNESS_DAYS.map(() => []))
-    .map(blocks => blocks.filter(block => !inactive(block)));
+    .map(blocks => blocks.filter(inTemplate));
 }
 
 export function withFitnessPlan(state, date, days) {
@@ -62,7 +63,7 @@ export function withFitnessPlan(state, date, days) {
   const plan = state.plan.filter(version => version.date < effective);
   plan.push({
     date: effective,
-    days: days.map(blocks => blocks.filter(block => !inactive(block)).map(block => ({
+    days: days.map(blocks => blocks.filter(inTemplate).map(block => ({
       id: block.id, type: block.type, title: block.title.trim(),
       details: editableDetails(block), optional: Boolean(block.optional)
     })))
@@ -73,10 +74,10 @@ export function withFitnessPlan(state, date, days) {
 function occurrences(state, date) {
   if (state.nativeFrom && date < state.nativeFrom) return [];
   const blocks = templateFor(state, date)?.days[fitnessWeekday(date)] ?? [];
-  return blocks.filter(block => !inactive(block)).map((block, position) => ({
+  return blocks.map((block, position) => ({
     id: date + ':' + block.id, original_date: date, scheduled_date: date,
     block, position, status: 'scheduled'
-  }));
+  })).filter(row => inTemplate(row.block));
 }
 
 export function fitnessCalendar(state, from, to) {
@@ -86,7 +87,7 @@ export function fitnessCalendar(state, from, to) {
     const dated = state.schedule.filter(row => row.scheduled_date === date || row.original_date === date);
     const projected = occurrences(state, date).filter(row => !saved.has(row.id));
     const blocks = [...projected, ...dated]
-      .filter(row => !inactive(row.block) || (row.scheduled_date === date && row.done))
+      .filter(row => row.block.type !== 'cardio' && (!inactive(row.block) || (row.scheduled_date === date && row.done)))
       .sort((a, b) => a.original_date.localeCompare(b.original_date) || a.position - b.position)
       .map(row => ({
         ...row.block, id: row.id, done: row.scheduled_date === date && Boolean(row.done), date, originalDate: row.original_date,

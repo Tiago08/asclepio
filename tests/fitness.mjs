@@ -11,9 +11,10 @@ const friday = '2026-12-04';
 const gym = (id, title) => ({ id, type: 'gym', title, details: 'Detalles externos' });
 const home = { id: 'grip', type: 'casa', title: 'Agarre', details: 'Hand gripper · 3 × 6–8 · descanso 2 min' };
 const mobility = { id: 'mobility', type: 'movilidad', title: '', details: 'Gemelos · 30 s/lado' };
-const core = { id: 'core', type: 'core', title: '', details: 'Dead bug · 2 × 10/lado\nPallof press sentado · 3 × 10' };
+const core = { id: 'core', type: 'core', title: '', details: 'Dead bug · 2 × 10/lado\nPress Pallof sentado · 3 × 10\nCardio continuo · 20 min' };
+const cardio = { id: 'cardio', type: 'cardio', title: 'Cardio', details: '' };
 const suspended = { id: 'paused', type: 'boxeo', title: 'Suspendido', suspended: true };
-const week = [[gym('a','Upper A'), home, mobility], [core, suspended, mobility], [gym('b','Upper B')], [], [gym('c','Upper C'), core], [], []];
+const week = [[gym('a','Upper A'), home, mobility], [core, suspended, mobility, cardio], [gym('b','Upper B')], [], [gym('c','Upper C'), core], [], []];
 const plan = () => ({ plan: [{ date: monday, days: week }], schedule: [] });
 const blocks = (state, date) => fitnessCalendar(state, date, date)[0].blocks;
 const active = (state, date) => blocks(state, date).filter(block => block.status === 'scheduled');
@@ -27,11 +28,21 @@ function act(state, date, id, action, target) {
 test('preserves the calendar on missed gym days and hides restricted details', () => {
   const state = plan();
   assert.deepEqual(active(state, tuesday).map(block => block.type), ['core', 'movilidad']);
+  assert.deepEqual(fitnessWeek(state, monday)[1].map(block => block.type), ['core', 'movilidad']);
   assert.deepEqual(exerciseRows(gym('a', 'Upper A')), []);
   assert.deepEqual(exerciseRows({ ...core, type: 'cardio' }), []);
   assert.deepEqual(exerciseRows(core), [{ name: 'Dead bug', dose: '2 × 10/lado' }]);
   assert.deepEqual(exerciseRows(home), [{ name: 'Hand gripper', dose: '3 × 6–8 · descanso 2 min' }]);
   assert.equal(fitnessGroup({ type: 'casa', title: 'Recuperación' }), 'recovery');
+});
+
+test('hides a dated stand-alone cardio block without changing its completion record', () => {
+  const state = plan();
+  const saved = { id: 'cardio-older', block: cardio, original_date: monday, scheduled_date: monday,
+    position: 1, status: 'scheduled', done: true };
+  state.schedule.push(saved);
+  assert.equal(blocks(state, monday).some(block => block.id === saved.id), false);
+  assert.deepEqual(state.schedule, [saved]);
 });
 
 test('moving gym keeps order, the destination plan and completed blocks', () => {
