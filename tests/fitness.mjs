@@ -45,13 +45,13 @@ test('hides a dated stand-alone cardio block without changing its completion rec
   assert.deepEqual(state.schedule, [saved]);
 });
 
-test('moving gym keeps order, the destination plan and completed blocks', () => {
+test('moving gym leaves intervening sessions, the destination plan and completed blocks intact', () => {
   let state = act(plan(), monday, 'grip', 'done', true);
   state = act(state, monday, 'a', 'reschedule', friday);
-  assert.deepEqual(active(state, friday).map(block => block.title || block.type), ['Upper A', 'Upper B', 'Upper C', 'core']);
+  assert.deepEqual(active(state, friday).map(block => block.title || block.type), ['Upper A', 'Upper C', 'core']);
   assert.equal(blocks(state, monday).find(block => block.type === 'gym').status, 'rescheduled');
   assert.equal(active(state, monday).find(block => block.type === 'casa').done, true);
-  assert.deepEqual(active(state, wednesday), []);
+  assert.deepEqual(active(state, wednesday).map(block => block.title), ['Upper B']);
   assert.deepEqual(active(state, '2026-12-07').map(block => block.type), ['gym','casa','movilidad']);
   assert.deepEqual(fitnessWeek(state, monday)[2].map(block => block.title), ['Upper B']);
 });
@@ -83,7 +83,7 @@ test('editing the template is forward only and dated snapshots take precedence',
   const edit = withFitnessPlan(state, monday, [[],[],[],[],[],[],[]]);
   assert.equal(edit.effective, tuesday);
   assert.equal(active({ ...state, plan: edit.plan }, monday).find(block => block.type === 'casa').done, true);
-  assert.deepEqual(active({ ...state, plan: edit.plan }, friday).map(block => block.title), ['Upper A','Upper B']);
+  assert.deepEqual(active({ ...state, plan: edit.plan }, friday).map(block => block.title), ['Upper A']);
   assert.throws(() => act(state, monday, 'grip', 'skip'), /completado/);
 });
 
@@ -118,4 +118,25 @@ test('swaps gym sessions in one update and protects completed sessions', () => {
     { id:wednesday+':b', target:friday }, { id:friday+':c', target:wednesday }
   ]);
   assert.deepEqual(rows.map(row => [row.block.title,row.scheduled_date]), [['Upper B',friday],['Upper C',wednesday]]);
+});
+
+test('keeps technique attached to an exercise and schedules a template revision without changing the current week', () => {
+  const state=plan();
+  const protocol={...mobility,details:'Rodilla a la pared dinámica · 2 × 10 por lado\n↳ Mantén el talón apoyado.'};
+  const next='2026-12-07';
+  const {plan:versions}=withFitnessPlan(state,friday,[[protocol],[],[],[],[],[],[]],next);
+  assert.equal(versions[1].date,next);
+  assert.deepEqual(exerciseRows(active({...state,plan:versions},next)[0]),[
+    {name:'Rodilla a la pared dinámica',dose:'2 × 10 por lado',technique:['Mantén el talón apoyado.']}
+  ]);
+  assert.deepEqual(active({...state,plan:versions},friday),active(state,friday));
+});
+
+test('partial completion is dated and blocks accidental moves', () => {
+  const state=plan();
+  const {rows,partial}=fitnessChange(state,{date:monday,id:monday+':a',action:'partial',target:true,today:monday});
+  assert.deepEqual(partial,{id:monday+':a',date:monday,done:true});
+  state.schedule.push({...rows[0],partial:true});
+  assert.equal(blocks(state,monday).find(block=>block.id===partial.id).done,false);
+  assert.throws(()=>withGymWeek(state,monday,[{id:partial.id,target:wednesday}]),/parciales/);
 });

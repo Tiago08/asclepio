@@ -269,6 +269,8 @@ body[data-tab="fitness"] #dayNav{ display:none; }
 .fitness-exercises li{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,.88fr); gap:8px; padding:7px 0; border-top:1px solid var(--surface-raised); font-size:12px; overflow-wrap:anywhere; }
 .fitness-exercises li span:nth-child(2){ color:var(--text-dim); text-align:right; font-variant-numeric:tabular-nums; }
 .fitness-exercises .fitness-instruction{ display:block; color:var(--text-dim); }
+.fitness-technique{ grid-column:1/-1; color:var(--text-dim); }
+.fitness-technique p{ margin:2px 0; }
 .fitness-actions{ padding:0 10px 5px; border-top:1px solid var(--surface-raised); }
 .fitness-actions .btn-link{ width:auto; min-height:44px; margin:0; padding:0 10px; }
 .fitness-move,.fitness-move label{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; }

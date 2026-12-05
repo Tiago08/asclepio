@@ -10,19 +10,23 @@ window.db = {profiles:[profile],ranking_profiles:[profile], foods:[], food_logs:
 window.writes = []; window.reads = [];
 export const supabase = {
  auth:{onAuthStateChange(){},getSession:async()=>({data:{session:{user:{id:'test-user',email:'test@example.com'}}}}),signOut:async()=>({}),signInWithOtp:async()=>({}),verifyOtp:async()=>({})},
- async rpc(name, {expected_user,expected_revision,new_plan,dated_rows,completion}){
-  if(name!=='save_fitness_changes' || expected_user!=='test-user') throw Error('RPC inesperada');
+ async rpc(name, {expected_user,expected_revision,new_plan,dated_rows,completion,dated_row,is_partial}){
+  if(!['save_fitness_changes','save_fitness_partial'].includes(name) || expected_user!=='test-user') throw Error('RPC inesperada');
   const db=window.db;
   const template=db.fitness_templates[0] ||= {user_id:expected_user,plan:[],revision:0};
   if(template.revision!==expected_revision) return {data:false};
   template.revision++;
   if(new_plan) template.plan=new_plan;
-  for(const row of dated_rows){
+  for(const row of dated_rows || [dated_row]){
    const stored=db.fitness_schedule.find(r=>r.id===row.id);
    if(stored) Object.assign(stored,row);
    else db.fitness_schedule.push({...row,user_id:expected_user});
   }
   if(completion) db.fitness_schedule.find(r=>r.id===completion.id).fitness_completions=completion.done ? {id:completion.id} : null;
+  if(dated_row){
+   db.fitness_partials=db.fitness_partials.filter(row=>row.id!==dated_row.id);
+   if(is_partial) db.fitness_partials.push({id:dated_row.id,user_id:expected_user,recorded_on:dated_row.scheduled_date});
+  }
   return {data:true};
  },
  from(table){
@@ -254,7 +258,7 @@ export const supabase = {
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('asclepio_sleep_test-user')).fields.includes('ruido')),true);
   assert.equal(await page.evaluate(()=>window.db.activity_logs[0].data.duracion_h),7.5);
   await page.locator('button[data-tab="ranking"]').click();
-  const ranking=await page.evaluate(async()=> (await import('/js/activity.js?v=35')).getRanking('2000-01-01'));
+  const ranking=await page.evaluate(async()=> (await import('/js/activity.js?v=36')).getRanking('2000-01-01'));
   assert.equal(ranking[0].points_total,1100);
   const pointReads=await page.evaluate(()=>window.reads.filter(t=>t==='daily_points').length);
   await page.locator('[data-rank-mode="total"]').click();
@@ -264,16 +268,16 @@ export const supabase = {
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=390),true,tab+' sin desbordamiento');
   }
   const metrics=await page.evaluate(async()=>{
-   const m=await import('/js/sleep.js?v=35');
+   const m=await import('/js/sleep.js?v=36');
    return [m.sleepMetrics({horaDormir:'23:30',horaDespertar:'07:00',despierto_min:30}),m.sleepMetrics({horaDormir:'07:00',horaDespertar:'07:00'}),m.sleepScore([],420)];
   });
   assert.equal(metrics[0].dur,420);assert.equal(metrics[1].dur,null);assert.equal(metrics[2],null);
-  const invalid=await page.evaluate(async()=> (await import('/js/health.js?v=35')).suggestGoals({sex:'hombre',height_cm:175,birth_year:2020,training_days:3},75));
+  const invalid=await page.evaluate(async()=> (await import('/js/health.js?v=36')).suggestGoals({sex:'hombre',height_cm:175,birth_year:2020,training_days:3},75));
   assert.equal(invalid,null);
   // Límites del cálculo y sueño cruzando medianoche, sin datos suficientes.
   const boundary=await page.evaluate(async()=>{
-   const {suggestGoals}=await import('/js/health.js?v=35');
-   const {sleepMetrics,sleepScore}=await import('/js/sleep.js?v=35');
+   const {suggestGoals}=await import('/js/health.js?v=36');
+   const {sleepMetrics,sleepScore}=await import('/js/sleep.js?v=36');
    const s=suggestGoals({sex:'hombre',height_cm:175.5,birth_year:2001,training_days:0,pace_kg_week:-0.75},74.5,2026);
    return {floor:s.goals.goal_kcal>=10*74.5+6.25*175.5-5*25+5,
     awake:sleepMetrics({horaDormir:'23:00',horaDespertar:'07:00',despierto_min:480}).dur,
@@ -320,8 +324,8 @@ export const supabase = {
    await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'sueno.png'),fullPage:true});
   }
   const nutrientChecks=await page.evaluate(async()=>{
-   const {microTotals,microStatus,microTargets}=await import('/js/micros.js?v=35');
-   const {usdaFoodToRow}=await import('/js/foods.js?v=35');
+   const {microTotals,microStatus,microTargets}=await import('/js/micros.js?v=36');
+   const {usdaFoodToRow}=await import('/js/foods.js?v=36');
    const a=microTotals([{iron_mg:0,micros:{zinc_mg:1}},{iron_mg:null,micros:{zinc_mg:''}}]);
    const target=microTargets('mujer',30,2000).find(t=>t.key==='iron_mg');
    const converted=usdaFoodToRow({fdcId:1,description:'Test',foodNutrients:[
@@ -369,7 +373,7 @@ export const supabase = {
   await page.waitForFunction(()=>document.querySelector('#microArea').textContent.includes('1 de 7 modelos superan la referencia'));
   assert.equal(await page.evaluate(()=>window.writes.length),beforeEstimate,'Entrenar no escribe datos');
   await page.evaluate(async()=>{
-   const {BASICS}=await import('/js/basics.js?v=35');
+   const {BASICS}=await import('/js/basics.js?v=36');
    const f={...BASICS.find(f=>f.name==='Avena en hojuelas'),id:'synthetic-food',usda_fdc_id:'synthetic-food',name:'Prueba ML'};
    f.micros={...f.micros};delete f.micros.zinc_mg;
    window.db.foods.push(f);
@@ -395,8 +399,8 @@ export const supabase = {
   await page.locator('[data-complete-date]').first().check();
   const learningWrites=await page.evaluate(()=>window.writes.length);
   await page.evaluate(async()=>{
-   const {foodSignature}=await import('/js/intelligence.js?v=35');
-   const {suggestGoals}=await import('/js/health.js?v=35');
+   const {foodSignature}=await import('/js/intelligence.js?v=36');
+   const {suggestGoals}=await import('/js/health.js?v=36');
    const day=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
    const body=window.db.body_profiles[0],prior=suggestGoals(body,80).tdee,actual=prior+400;
    const foods=[],weights=[],completed={};
@@ -525,6 +529,10 @@ export const supabase = {
   assert.equal(await fitness.getByText('3 × 6–8',{exact:true}).isVisible(),true);
   assert.equal(await fitness.getByText('Press Pallof',{exact:true}).count(),0);
   assert.equal(await fitness.getByText('Cardio',{exact:true}).count(),0);
+  await fitness.getByRole('button',{name:'Opciones de En casa · Agarre',exact:true}).tap();
+  await fitness.getByRole('button',{name:'Registrar parcial',exact:true}).tap();
+  await fitness.getByText('Parcial',{exact:true}).waitFor();
+  assert.equal(await home.isChecked(),false);
   await home.check();
   await page.waitForFunction(()=>window.db.fitness_schedule.some(row=>row.fitness_completions));
   assert.equal(await gym.isChecked(),false);

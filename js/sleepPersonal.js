@@ -1,5 +1,5 @@
-import { subpages, revealField } from './entryUI.js?v=35';
-import { sleepMetrics } from './sleep.js?v=35';
+import { subpages, revealField } from './entryUI.js?v=36';
+import { sleepMetrics } from './sleep.js?v=36';
 
 export const JOURNAL_FIELDS = [
   {key:'intentoDormir',label:'Intentaste dormir',type:'time'},

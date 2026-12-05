@@ -55,6 +55,7 @@ No hay que crear sus cuentas a mano: les pasas el link de GitHub Pages, cada uno
 - En Fitness puedes consultar la semana, editar la plantilla y marcar los bloques del día. Usa las opciones de un bloque para reprogramarlo u omitirlo. La movilidad se registra en su día.
 - «Reorganizar esta semana» asigna días a las sesiones de gimnasio de la semana en curso, con cambios independientes de la plantilla habitual. El cardio programado se puede detallar dentro de una sesión de gimnasio.
 - En el SQL Editor de Supabase, ejecuta `sql/fitness_calendar.sql` después de `sql/fitness.sql`. La migración conserva las plantillas y el historial anteriores.
+- Para registrar bloques parciales, ejecuta `sql/fitness_partial.sql` después de `sql/fitness_calendar.sql`.
 - Al buscar una comida, busca primero en lo que ustedes ya cargaron (incluye los 53 alimentos venezolanos) y en paralelo en la base de datos de USDA (miles de alimentos con micronutrientes). Si no aparece, "agregar un alimento nuevo" lo guarda para todo el grupo.
 - Los favoritos (tus comidas más registradas) aparecen arriba para loguearlas en un toque.
 - Los anillos muestran tu progreso del día contra tus metas (editables en la pestaña **Datos**, por defecto 2000 kcal / 150 g proteína / 250 g carbos / 65 g grasa).

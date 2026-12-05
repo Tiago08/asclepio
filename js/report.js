@@ -1,6 +1,6 @@
-import { NUTRIENT_FIELDS, MICRO_FIELDS, foodLogLabel } from './foods.js?v=35';
-import { bowelText } from './gut.js?v=35';
-import { FITNESS_TYPES } from './fitnessSchedule.js?v=35';
+import { NUTRIENT_FIELDS, MICRO_FIELDS, foodLogLabel } from './foods.js?v=36';
+import { bowelText } from './gut.js?v=36';
+import { FITNESS_TYPES } from './fitnessSchedule.js?v=36';
 
 const fitnessLabels = new Map(FITNESS_TYPES.map(({key, label}) => [key, label]));
 
@@ -73,7 +73,7 @@ export function buildReportText({ displayName, fromDate, toDate, entries, goalsF
       for(const block of fitnessDay.blocks){
         const label = fitnessLabels.get(block.type);
         const name = block.title ? `${label} · ${block.title}` : label;
-        const status = block.done ? 'completado' : ({ skipped:'omitido', deferred:'aplazado', rescheduled:`reprogramado al ${block.scheduledDate}` })[block.status] || 'pendiente';
+        const status = block.done ? 'completado' : block.partial ? 'parcial' : ({ skipped:'omitido', deferred:'aplazado', rescheduled:`reprogramado al ${block.scheduledDate}` })[block.status] || 'pendiente';
         lines.push(`  - ${name}${block.optional ? ' (opcional)' : ''} · ${status}`);
       }
     }

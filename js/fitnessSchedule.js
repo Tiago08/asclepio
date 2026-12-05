@@ -30,18 +30,22 @@ export function fitnessWeekday(date) {
 
 export function exerciseRows(block) {
   if (nameOnly(block.type)) return [];
-  return String(block.details || '').split('\n')
-    .map(line => line.trim())
-    .filter(Boolean)
-    .map(line => {
-      const [name, ...dose] = line.split(/\s+·\s+/);
-      return { name, dose: dose.join(' · ') };
-    })
-    .filter(({ name }) => !/\b(?:cardio(?:vascular)?|pallof)\b/i.test(name));
+  const rows = [];
+  let exercise;
+  for (const line of String(block.details || '').split('\n').map(line => line.trim()).filter(Boolean)) {
+    if (line.startsWith('↳ ')) {
+      if (exercise) (exercise.technique ||= []).push(line.slice(2));
+      continue;
+    }
+    const [name, ...dose] = line.split(/\s+·\s+/);
+    exercise = /\b(?:cardio(?:vascular)?|pallof)\b/i.test(name) ? null : { name, dose:dose.join(' · ') };
+    if (exercise) rows.push(exercise);
+  }
+  return rows;
 }
 
 export function editableDetails(block) {
-  return exerciseRows(block).map(({ name, dose }) => [name, dose].filter(Boolean).join(' · ')).join('\n');
+  return exerciseRows(block).flatMap(({name,dose,technique=[]}) => [[name,dose].filter(Boolean).join(' · '), ...technique.map(line => '↳ '+line)]).join('\n');
 }
 
 export function newFitnessBlock(type) {
@@ -55,9 +59,11 @@ export function fitnessCardio(block) {
   return Object.fromEntries(cardioKeys.map(key => [key, block.cardio[key].trim()]));
 }
 
-function gymCardioFields(block) {
+function gymFields(block) {
+  if (block.type !== 'gym') return {};
   const cardio = fitnessCardio(block);
-  return cardio ? { cardio } : {};
+  const gymNote = block.gymNote?.trim();
+  return { ...(cardio && {cardio}), ...(gymNote && {gymNote}) };
 }
 
 function templateFor(state, date) {
@@ -69,17 +75,18 @@ export function fitnessWeek(state, date) {
     .map(blocks => blocks.filter(inTemplate));
 }
 
-export function withFitnessPlan(state, date, days) {
-  const effective = state.schedule.some(row => row.original_date === date || row.scheduled_date === date)
+export function withFitnessPlan(state, date, days, start = date) {
+  const effective = start > date ? start : state.schedule.some(row => row.original_date === date || row.scheduled_date === date)
     ? addFitnessDays(date, 1) : date;
-  const plan = state.plan.filter(version => version.date < effective);
+  const plan = state.plan.filter(version => version.date !== effective);
   plan.push({
     date: effective,
     days: days.map(blocks => blocks.filter(inTemplate).map(block => ({
       id: block.id, type: block.type, title: block.title.trim(),
-      details: editableDetails(block), optional: Boolean(block.optional), ...gymCardioFields(block)
+      details: editableDetails(block), optional: Boolean(block.optional), ...gymFields(block)
     })))
   });
+  plan.sort((a,b) => a.date.localeCompare(b.date));
   return { plan, effective };
 }
 
@@ -102,7 +109,8 @@ export function fitnessCalendar(state, from, to) {
       .filter(row => row.block.type !== 'cardio' && (!inactive(row.block) || (row.scheduled_date === date && row.done)))
       .sort((a, b) => a.original_date.localeCompare(b.original_date) || a.position - b.position)
       .map(row => ({
-        ...row.block, id: row.id, done: row.scheduled_date === date && Boolean(row.done), date, originalDate: row.original_date,
+        ...row.block, id: row.id, done: row.scheduled_date === date && Boolean(row.done),
+        partial: row.scheduled_date === date && !row.done && Boolean(row.partial), date, originalDate: row.original_date,
         scheduledDate: row.scheduled_date, status: row.scheduled_date !== date ? 'rescheduled' : row.status,
         position: row.position
       }));
@@ -115,7 +123,7 @@ function datedRow(block, date, status) {
   const { id, type, title, details, optional, originalDate, position } = block;
   return {
     id, original_date: originalDate, scheduled_date: date, position, status,
-    block: { type, title, details, optional, ...gymCardioFields(block) }
+    block: { type, title, details, optional, ...gymFields(block) }
   };
 }
 
@@ -134,7 +142,7 @@ export function withGymWeek(state, today, changes) {
   const sessions = new Map(week.sessions.map(block => [block.id, block]));
   const rows = changes.map(({ id, target, title, cardio, custom }) => {
     const source = sessions.get(id);
-    if (source?.done) throw new Error('Las sesiones completadas se mantienen en su fecha.');
+    if (source?.done || source?.partial) throw new Error('Las sesiones completadas o parciales se mantienen en su fecha.');
     if (target !== 'skip' && !week.available.includes(target)) throw new Error('Elige un día disponible de esta semana.');
     if (custom) {
       if (source || target === 'skip' || !title?.trim()) throw new Error('Elige un día y escribe el nombre de la sesión.');
@@ -147,7 +155,20 @@ export function withGymWeek(state, today, changes) {
     const block = source.materialized ? source : { ...source, title:title?.trim() || source.title, cardio:cardio ?? source.cardio };
     return datedRow(block, target, 'scheduled');
   });
+  const changed = new Set(rows.map(row => row.id));
+  const preview = { ...state, schedule:[...state.schedule.filter(row => !changed.has(row.id)), ...rows] };
+  for (const row of rows.filter(row => row.status === 'scheduled')) checkRecovery(preview, row.block, row.scheduled_date, row.id);
   return { rows };
+}
+
+function checkRecovery(state, session, date, id) {
+  const title = session.title?.trim().toLowerCase();
+  const days = fitnessCalendar(state, addFitnessDays(date, -1), addFitnessDays(date, 1));
+  if (days.some(day => day.blocks.some(block => block.id !== id && block.status === 'scheduled' &&
+    ((session.type === 'movilidad' && block.type === 'movilidad' && day.date === date) ||
+    (session.type === 'gym' && block.type === 'gym' && title === block.title?.trim().toLowerCase()))))) {
+    throw new Error(session.type === 'gym' ? 'Ya hay una sesión equivalente ese día o en un día contiguo. Elige una fecha con descanso entre ambas.' : 'Ya hay movilidad programada ese día.');
+  }
 }
 
 export function fitnessChange(state, { date, id, action, target, today }) {
@@ -158,24 +179,17 @@ export function fitnessChange(state, { date, id, action, target, today }) {
     if (date !== today) throw new Error('Solo puedes marcar actividades de hoy.');
     return { rows: [datedRow(source, date, 'scheduled')], completion: { id, date, done: target } };
   }
+  if (action === 'partial') {
+    if (date !== today || source.done) throw new Error('El registro parcial está disponible en bloques de hoy que sigan abiertos.');
+    return { rows:[datedRow(source, date, 'scheduled')], partial:{ id, date, done:target } };
+  }
   if (source.done) throw new Error('Este bloque ya está completado.');
+  if (source.partial) throw new Error('Este bloque tiene un registro parcial.');
   if (action === 'skip') return { rows: [datedRow(source, date, 'skipped')] };
 
-  const mode = fitnessType(source.type)?.mode;
-  if (mode === 'daily') throw new Error('La movilidad corresponde a este día.');
-  if (target === date || target < today || (mode === 'sequence' && target < date)) {
+  if (target === date || target < today) {
     throw new Error('Selecciona una fecha válida para reprogramar.');
   }
-  if (mode !== 'sequence') return { rows: [datedRow(source, target, 'scheduled')] };
-
-  // Adelantar sesiones en la cola saltaría el orden. Si escoges una fecha
-  // que cruza otras sesiones, llegan en su mismo orden, junto con el plan de ese día.
-  const gym = fitnessCalendar(state, today, target).flatMap(day => day.blocks)
-    .filter(block => block.type === 'gym' && block.status === 'scheduled');
-  const compare = block => block.originalDate.localeCompare(source.originalDate) || block.position - source.position;
-  if (gym.some(block => compare(block) > 0 && block.done && block.date <= target)) {
-    throw new Error('Ya completaste una sesión posterior. Elige otra fecha u omite esta sesión.');
-  }
-  const following = gym.filter(block => compare(block) > 0 && !block.done && block.date < target);
-  return { rows: [source, ...following].map(block => datedRow(block, target, 'scheduled')) };
+  if (source.type === 'gym' || source.type === 'movilidad') checkRecovery(state, source, target, source.id);
+  return { rows:[datedRow(source, target, 'scheduled')] };
 }

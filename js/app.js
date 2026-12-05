@@ -1,36 +1,36 @@
-import { subpages, flattenDetails } from './entryUI.js?v=35';
-import { nightScore, personalModel, journalPatterns, sleepPreferences, storeSleepPreferences, wireSleepJournal, validateSleepJournal } from './sleepPersonal.js?v=35';
-import { sleepMetrics, sleepReference, sleepScore } from './sleep.js?v=35';
-import { supabase } from './supabaseClient.js?v=35';
+import { subpages, flattenDetails } from './entryUI.js?v=36';
+import { nightScore, personalModel, journalPatterns, sleepPreferences, storeSleepPreferences, wireSleepJournal, validateSleepJournal } from './sleepPersonal.js?v=36';
+import { sleepMetrics, sleepReference, sleepScore } from './sleep.js?v=36';
+import { supabase } from './supabaseClient.js?v=36';
 import {
   sendMagicLink, verifyEmailCode, signOut, getSession, onAuthChange,
   ensureProfile, getMyProfile, updateDisplayName, updateGoals
-} from './auth.js?v=35';
+} from './auth.js?v=36';
 import {
   NUTRIENT_FIELDS, MICRO_FIELDS, searchUsda, searchLocalFoods, searchFavorites, updateFood,
   cacheUsdaFood, addCustomFood, logFood, deleteFoodLog, moveFoodLog, restoreFoodLog, copyFoodLog, rankFoods, pickForDisplay, translateToSpanish, foodLogLabel, pluralEs
-} from './foods.js?v=35';
+} from './foods.js?v=36';
 import {
   logActivity, updateActivityLog, restoreActivityLog, deleteActivityLog, getEntriesInRange, getRanking, getRecentEntries, invalidateRecentEntries
-} from './activity.js?v=35';
-import { getDigestiveActivity } from './activity.js?v=35';
-import { buildReportText, downloadText } from './report.js?v=35';
-import { BASICS, searchBasics } from './basics.js?v=35';
-import { normalizeText } from './foodDict.js?v=35';
+} from './activity.js?v=36';
+import { getDigestiveActivity } from './activity.js?v=36';
+import { buildReportText, downloadText } from './report.js?v=36';
+import { BASICS, searchBasics } from './basics.js?v=36';
+import { normalizeText } from './foodDict.js?v=36';
 import {
   getGoalHistory, saveGoalsFrom, goalsForDate, getBodyProfile, saveBodyProfile, suggestGoals, PACES, paceOf, objectiveOf,
   getWeights, saveWeight, deleteWeight, getSupplements, addSupplement, retireSupplement,
   getSupplementLogs, getSupplementLogsInRange, setSupplementTaken, getWaterLogs, addWater, deleteWater,
   electrolyteTotals, getCombos, createCombo, deleteCombo
-} from './health.js?v=35';
-import { HABIT_MOMENTS, getHabits, addHabit, updateHabit, archiveHabit, getHabitLogs, setHabitDone } from './habits.js?v=35';
-import { microTargets, microTotals, microStatus } from './micros.js?v=35';
-import { trainMicroModels, estimateMissing, adaptiveEnergy, foodSignature, recommendFoods } from './intelligence.js?v=35';
-import { getNutritionHistory } from './health.js?v=35';
-import { gutStorage, bowelText } from './gut.js?v=35';
-import { renderGut, wireBowelFields, validateBowelFields } from './gutUI.js?v=35';
-import { fitnessCalendar, getFitness } from './fitness.js?v=35';
-import { createFitnessView } from './fitnessUI.js?v=35';
+} from './health.js?v=36';
+import { HABIT_MOMENTS, getHabits, addHabit, updateHabit, archiveHabit, getHabitLogs, setHabitDone } from './habits.js?v=36';
+import { microTargets, microTotals, microStatus } from './micros.js?v=36';
+import { trainMicroModels, estimateMissing, adaptiveEnergy, foodSignature, recommendFoods } from './intelligence.js?v=36';
+import { getNutritionHistory } from './health.js?v=36';
+import { gutStorage, bowelText } from './gut.js?v=36';
+import { renderGut, wireBowelFields, validateBowelFields } from './gutUI.js?v=36';
+import { fitnessCalendar, getFitness } from './fitness.js?v=36';
+import { createFitnessView } from './fitnessUI.js?v=36';
 
 /* ================= actualización automática ================= */
 /* GitHub Pages deja guardar index.html hasta 10 min y la app instalada en el
@@ -731,7 +731,7 @@ function ensureMicroModels(){
     const finish=models=>{if(finished)return;finished=true;clearTimeout(timer);worker?.terminate();resolve(models);};
     const fallback=()=>{worker?.terminate();setTimeout(()=>{try{finish(trainMicroModels(BASICS));}catch{finish(null);}},0);};
     try{
-      worker=new Worker(new URL('./nutritionWorker.js?v=35',import.meta.url),{type:'module'});
+      worker=new Worker(new URL('./nutritionWorker.js?v=36',import.meta.url),{type:'module'});
       worker.onmessage=ev=>ev.data.models?finish(ev.data.models):fallback();
       worker.onerror=ev=>{ev.preventDefault();fallback();};
       timer=setTimeout(fallback,15000);worker.postMessage('train');

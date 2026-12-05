@@ -1,8 +1,8 @@
-import { getFitness, saveFitnessPlan, saveGymWeek, updateFitnessBlock } from './fitness.js?v=35';
+import { getFitness, saveFitnessPlan, saveGymWeek, updateFitnessBlock } from './fitness.js?v=36';
 import {
   FITNESS_DAYS, FITNESS_TYPES, addFitnessDays, editableDetails, exerciseRows, fitnessCalendar,
   fitnessCardio, fitnessGroup, fitnessType, fitnessWeek, fitnessWeekday, gymWeek, newFitnessBlock
-} from './fitnessSchedule.js?v=35';
+} from './fitnessSchedule.js?v=36';
 
 const groups = [['training', 'Entrenamiento'], ['extras', 'Complementarios'], ['recovery', 'Recuperación']];
 const icons = {
@@ -84,9 +84,11 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
       const open = expanded.has(block.id);
       const status = statusText[block.status];
       const checkable = selected === now && !status;
-      const actionable = selected >= now && !block.done && !status;
+      const editable = selected >= now && !block.done && !status && !block.partial;
+      const canMarkPartial = checkable && !block.done && state.partialSupported;
+      const actionable = editable || canMarkPartial;
       const infoId = 'fitness-exercises-' + group + '-' + index;
-      const label = `<span class="fitness-kind">${icon(group)}</span><span class="fitness-item-name"><strong>${esc(title)}</strong>${subtitle ? `<small>${esc(subtitle)}</small>` : ''}${cardio ? `<small class="fitness-cardio">${esc(cardio)}</small>` : ''}</span>`;
+      const label = `<span class="fitness-kind">${icon(group)}</span><span class="fitness-item-name"><strong>${esc(title)}</strong>${subtitle ? `<small>${esc(subtitle)}</small>` : ''}${cardio ? `<small class="fitness-cardio">${esc(cardio)}</small>` : ''}${block.gymNote ? `<small>${esc(block.gymNote)}</small>` : ''}${block.partial ? '<small>Parcial</small>' : ''}</span>`;
       return `<article class="fitness-block${status ? ' is-inactive' : ''}" data-fitness-block="${id}">
         <div class="fitness-block-top">
           ${rows.length ? `<button class="fitness-expand" type="button" data-fitness-expand aria-expanded="${open}" aria-controls="${infoId}">${label}${icon('down')}</button>`
@@ -99,15 +101,15 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
           ${actionable ? `<button class="fitness-icon" type="button" data-fitness-menu aria-expanded="false" aria-label="Opciones de ${attr(name)}">${icon('more')}</button>` : ''}
         </div>
         ${rows.length ? `<ul id="${infoId}" class="fitness-exercises" ${open ? '' : 'hidden'}>${rows.map(row =>
-          `<li${row.dose ? '' : ' class="fitness-instruction"'}><span>${esc(row.name)}</span>${row.dose ? `<span>${esc(row.dose)}</span>` : ''}</li>`
+          `<li${row.dose ? '' : ' class="fitness-instruction"'}><span>${esc(row.name)}</span>${row.dose ? `<span>${esc(row.dose)}</span>` : ''}${row.technique ? `<div class="fitness-technique">${row.technique.map(line => `<p>${esc(line)}</p>`).join('')}</div>` : ''}</li>`
         ).join('')}</ul>` : ''}
         ${actionable ? `<div class="fitness-actions" hidden>
-          ${type?.mode === 'daily' ? '' : '<button class="btn-link" type="button" data-fitness-move>Reprogramar</button>'}
-          <button class="btn-link" type="button" data-fitness-skip>Omitir</button>
-          ${type?.mode === 'daily' ? '' : `<form class="fitness-move" hidden>
-            <label>Trasladar al <input type="date" required min="${type?.mode === 'sequence' ? addFitnessDays(selected, 1) : now}" value="${addFitnessDays(selected, 1)}"></label>
+          ${canMarkPartial ? `<button class="btn-link" type="button" data-fitness-partial>${block.partial ? 'Quitar registro parcial' : 'Registrar parcial'}</button>` : ''}
+          ${editable ? `<button class="btn-link" type="button" data-fitness-move>Reprogramar</button>
+          <button class="btn-link" type="button" data-fitness-skip>Omitir</button><form class="fitness-move" hidden>
+            <label>Trasladar al <input type="date" required min="${now}" value="${addFitnessDays(selected, 1)}"></label>
             <button class="btn-primary" type="submit">Confirmar</button>
-          </form>`}
+          </form>` : ''}
         </div>` : ''}
       </article>`;
     }
@@ -152,7 +154,7 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
         if(userId() === owner && request === currentRequest){
           await render(selected, { restoreScroll, quiet:true });
           if(action === 'done') findCheck(block.id)?.focus({ preventScroll:true });
-          if(action !== 'done') notify(action === 'skip' ? 'Bloque omitido' : 'Bloque reprogramado');
+          if(action !== 'done') notify(action === 'partial' ? (target ? 'Bloque parcial registrado' : 'Registro parcial retirado') : action === 'skip' ? 'Bloque omitido' : 'Bloque reprogramado');
         }
       }catch(err){
         controls.forEach(control => { control.disabled = false; });
@@ -213,7 +215,10 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
           button.focus();
         }
       };
-      menu.querySelector('[data-fitness-skip]').onclick = () => act(block, 'skip', undefined, menuScroll);
+      const partial = menu.querySelector('[data-fitness-partial]');
+      if(partial) partial.onclick = () => act(block, 'partial', !block.partial, menuScroll);
+      const skip = menu.querySelector('[data-fitness-skip]');
+      if(skip) skip.onclick = () => act(block, 'skip', undefined, menuScroll);
       const move = menu.querySelector('[data-fitness-move]');
       if(!move) return;
       const form = menu.querySelector('form');
@@ -254,7 +259,7 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
     function draftRows(){
       fields.innerHTML = drafts.map((block, index) => `<fieldset class="fitness-block fitness-draft">
         <legend>${esc(block.custom ? 'Sesión adicional' : block.title || 'Gimnasio')}</legend>
-        ${block.done ? `<small>${esc(longDate(block.date))} · Completada</small>` : `
+        ${block.done || block.partial ? `<small>${esc(longDate(block.date))} · ${block.done ? 'Completada' : 'Parcial'}</small>` : `
           ${!block.custom ? `<small class="fitness-week-origin">${esc(longDate(block.date))}${block.status === 'skipped' ? ' · Omitida' : ''}</small>` : ''}
           <div class="field"><label for="gymDay${index}">Asignar a</label><select id="gymDay${index}" data-gym-target>
             <option value="">${block.custom ? 'Elige un día' : 'Sin cambios'}</option>${dayOptions(block)}
@@ -297,7 +302,7 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
       event.preventDefault();
       const changes = drafts.filter(block => {
         const original = baseline.get(block.id);
-        return block.custom || !block.done && block.target && (block.target !== original.target ||
+        return block.custom || !block.done && !block.partial && block.target && (block.target !== original.target ||
           block.target !== 'skip' && (block.title !== original.title || cardioLine(block) !== cardioLine(original) || partialCardio(block.cardio)));
       });
       if(date !== today()) { message.textContent = 'La fecha cambió. Vuelve a abrir el organizador.'; return; }
@@ -327,6 +332,7 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
       <h1 class="fitness-title">Planificación semanal</h1>
       <form class="fitness-editor">
         <div class="field"><label for="fitnessWeekday">Día de la semana</label><select id="fitnessWeekday">${FITNESS_DAYS.map((name, i) => `<option value="${i}">${esc(name)}</option>`).join('')}</select></div>
+        <div class="field"><label for="fitnessStart">Aplicar plantilla</label><select id="fitnessStart"><option value="">Próximo día sin cambios registrados</option><option value="${addFitnessDays(date, 7-fitnessWeekday(date))}">Próximo lunes</option></select></div>
         <div class="fitness-blocks" data-fitness-draft></div>
         <button class="btn-ghost" type="button" data-fitness-add>Agregar bloque</button>
         <p class="fitness-note" data-fitness-message role="status"></p>
@@ -344,7 +350,7 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
         <div class="field"><label for="fitnessType${i}">Actividad</label><select id="fitnessType${i}" data-fitness-field="type">${FITNESS_TYPES.map(({key,label}) => `<option value="${esc(key)}" ${block.type === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></div>
         <div class="field"><label for="fitnessTitle${i}">Nombre de la sesión</label><input id="fitnessTitle${i}" type="text" data-fitness-field="title" value="${attr(block.title)}" maxlength="80"></div>
         <div class="field" ${block.type === 'gym' ? 'hidden' : ''}><label for="fitnessDetails${i}">Ejercicios e instrucciones</label><textarea id="fitnessDetails${i}" data-fitness-field="details" placeholder="Ejercicio · series, repeticiones o tiempo" rows="4" maxlength="4000">${esc(block.details)}</textarea></div>
-        <details class="fitness-week-meta" data-template-cardio ${block.type === 'gym' ? '' : 'hidden'}><summary>Cardio de la sesión</summary>${cardioInputs(block,'templateCardio'+i)}</details>
+        <details class="fitness-week-meta" data-template-cardio ${block.type === 'gym' ? '' : 'hidden'}><summary>Cardio de la sesión y notas</summary>${cardioInputs(block,'templateCardio'+i)}<div class="field"><label for="gymNote${i}">Nota de la sesión</label><input type="text" id="gymNote${i}" maxlength="180" value="${attr(block.gymNote || '')}" data-fitness-field="gymNote"></div></details>
         <label class="fitness-optional"><input type="checkbox" data-fitness-field="optional" ${block.optional ? 'checked' : ''}> Opcional</label>
         <button class="btn-link" type="button" data-fitness-remove>Quitar bloque</button>
       </fieldset>`).join('') || '<p class="fitness-empty">Día de descanso</p>';
@@ -400,8 +406,9 @@ export function createFitnessView({ area, userId, today, escapeHtml, notify }){
       message.textContent = 'Guardando…';
       try{
         const currentDate = today();
-        const saved = await saveFitnessPlan(owner, currentDate, plan, state.plan);
-        if(userId() === owner){ await render(selected); notify(saved.effective > currentDate ? 'La plantilla se actualiza mañana' : 'Semana guardada'); }
+        const start = form.querySelector('#fitnessStart').value || currentDate;
+        const saved = await saveFitnessPlan(owner, currentDate, plan, state.plan, start);
+        if(userId() === owner){ await render(selected); notify(saved.effective > currentDate ? 'Plantilla programada desde el ' + shortDate(saved.effective) : 'Semana guardada'); }
       }catch(err){
         controls.forEach(control => control.disabled = false);
         message.textContent = err.message || 'No se pudo guardar la semana.';
